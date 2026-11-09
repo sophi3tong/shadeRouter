@@ -1,88 +1,180 @@
-# pedroute: walking routes for UBC and Western
+# shadeRouter
 
-Pedestrian routing on OpenStreetMap for two campuses, with optional route priorities and
-step-by-step directions:
+Walking routes for the **UBC Vancouver** and **Western University (London, ON)** campuses that
+can prefer **shade** and **well-lit paths**. Routing runs on OpenStreetMap data.
 
-| id | Campus |
-|---|---|
-| `ubc` | University of British Columbia, Vancouver |
-| `western` | Western University, London, Ontario |
+Pick a campus, type where you're starting and where you're going (or click the map), and
+adjust the sliders. A green line shows the preferred route and a dashed grey line shows the
+shortest one.
 
-```
-config.yaml ─► scripts/build_graph.py --area ubc|western ─► data/<area>/graph.pkl ─► API ─► map
-```
+---
 
-## Setup on Mac with Anaconda
+## Quick start (macOS)
 
-Use a separate environment. Installing into Anaconda's `base` environment mixes NumPy
-versions and causes `_ARRAY_API not found` errors.
+You need **Python 3.10 or newer**, **git**, and **VS Code**. Run every command below in the VS Code
+terminal (**Terminal ▸ New Terminal**), from inside the project folder.
 
-In the VS Code terminal, inside this folder, run:
+### 1. Get the code
 
 ```bash
-conda deactivate                      # leave (base)
-conda env create -f environment.yml   # one-time, takes a few minutes
-conda activate pedroute
-pip install -e . --no-deps
-which python                          # should end in anaconda3/envs/pedroute/bin/python
-pytest                                # 15 tests should pass, offline
+git clone https://github.com/sophi3tong/shadeRouter.git
+cd shadeRouter
 ```
 
-Then point VS Code at the environment: press `Cmd+Shift+P`, run **Python: Select
-Interpreter**, and choose **pedroute**. Open a new terminal afterwards. Its prompt should show
-`(pedroute)`.
+### 2. Create the Python environment (one time)
 
-If you don't use conda: `python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"`
+```bash
+conda deactivate 2>/dev/null   # only matters if you use Anaconda; leaves "(base)"
+python3 -m venv .venv
+source .venv/bin/activate
+pip install --upgrade pip
+pip install -e ".[dev]"
+```
 
-## Build and run
+Then check it:
 
-1. **Build the campuses.** In **Run and Debug**, choose **1c. Build both campuses** and press F5
-   (or run `python scripts/build_graph.py`). This downloads the walking network and the named
-   buildings for each campus into `data/<area>/`. If the public Overpass server is busy, the
-   build retries automatically. Re-run it if it still fails.
-2. **Run the app.** Choose **2. Run API + map** and press F5, then open
-   <http://127.0.0.1:8000>.
-   - Pick a campus.
-   - Set a **Start** (green) by clicking the map or typing a building name.
-   - Set a **Destination** (red) the same way. Once a start is set, each map click moves the
-     destination and reroutes from the same start.
-   - Drag either marker to adjust it. **Swap** reverses the route and **Clear** starts over.
-   - Under **Route priorities**, tick what matters to you (see below). The blue line is your
-     route and the dashed grey line is the plain shortest route, shown when they differ.
-   - Open **Step-by-step directions** for turn-by-turn instructions, each with the nearest named
-     building as a landmark. Click a step to zoom to it on the map.
+```bash
+which python      # must end in shadeRouter/.venv/bin/python
+pytest            # all tests should pass
+```
 
-Example API request:
-`/route?area=western&from_lat=43.0089&from_lon=-81.2737&to_lat=43.0125&to_lon=-81.2690`
-returns the route line (GeoJSON), `length_m`, walking `minutes` at 4.8 km/h, a `summary`
-(share shaded, share by main roads, crossings, stairs ...) and `directions`.
-Add `&factors=shade,main_roads&max_detour=1.5` to prioritise factors; `/factors` lists them.
+> **Anaconda users:** don't install into `(base)`. Doing so mixes NumPy versions and breaks
+> with `_ARRAY_API not found`. The `.venv` above keeps this project separate. To stop new
+> terminals from opening in `(base)`, run `conda config --set auto_activate_base false` once.
 
-## Route priorities
+### 3. Point VS Code at the environment (one time)
 
-| id | Prefers | Data (from OpenStreetMap) |
-|---|---|---|
-| `shade` | paths under trees | woods, tree rows, individual trees (5 m crown) |
-| `main_roads` | paths away from busy roads | within 15 m of primary/secondary/tertiary/trunk roads |
-| `lit` | well-lit paths | `lit=*` tags, otherwise street lamps within 20 m |
-| `stairs` | step-free paths | `highway=steps` (strongly avoided) |
-| `paved` | paved surfaces | `surface=*` (gravel, dirt, grass ... count as unpaved) |
-| `covered` | covered walkways, for rain | `covered=*`, building passages, indoor corridors |
-| `green` | parks and lawns | parks, gardens, grass, recreation grounds |
-| `fewer_crossings` | fewer street crossings | `footway=crossing` (each counts as 40 m extra) |
+Press `Cmd+Shift+P`, run **Python: Select Interpreter**, and choose **`.venv`**. If it isn't
+listed, choose **Enter interpreter path…** and use `./.venv/bin/python`.
+The bottom-right corner of VS Code should then show `('.venv')`, and the yellow
+"could not be resolved" squiggles go away.
 
-Each edge costs `length × (1 + Σ weight × badness)`, plus a fixed amount per crossing. If the
-result is longer than the "How far out of the way?" limit, the weights are halved until it
-fits. Weights live in `FACTORS` in `src/pedroute/routing.py`. Scores are computed at build
-time by `src/pedroute/enrich.py`, so rebuild after changing that file. OSM tree, lamp and
-surface coverage on campuses is patchy, so treat these as best-effort.
+### 4. Build the campus data (first time, and after changing `config.yaml`)
 
-## How the campus area is chosen
+```bash
+python scripts/build_graph.py                 # both campuses
+python scripts/build_graph.py --area ubc      # or just one
+python scripts/build_graph.py --area western
+```
 
-`config.yaml` first tries the OSM boundary of `place` (the campus polygon) and grows it by
-`buffer_m`. If that name doesn't come back as a polygon, it uses a circle of `radius_m` around
-`center`. Only the largest connected part of the path network is kept, so every point on the
-map snaps to a path that can actually reach every other point.
+This downloads paths, buildings, trees and streetlights from OpenStreetMap and scores every
+path segment for shade and lighting. It takes a few minutes per campus the first time, and
+downloads are cached. Each run ends with `Saved .../data/<campus>`.
 
-Map tiles come from tile.openstreetmap.org, which is fine for development. Use a tile provider
-for anything public.
+### 5. Start the app
+
+```bash
+uvicorn pedroute.api:app --reload
+```
+
+Open **<http://127.0.0.1:8000>** in your browser. Press `Ctrl+C` in the terminal to stop the
+server.
+
+---
+
+## Every time after that
+
+Open the folder in VS Code, then run:
+
+```bash
+source .venv/bin/activate           # prompt should show (.venv)
+git pull                            # get the latest changes
+pip install -e .                    # only needed if dependencies changed
+uvicorn pedroute.api:app --reload   # then open http://127.0.0.1:8000
+```
+
+Rebuild a campus (step 4) only when `config.yaml` or the build code changes.
+
+### Running from VS Code buttons instead of the terminal
+
+Use the **Run and Debug** panel (the ▶ with a bug in the left sidebar). Pick one of these from
+the dropdown and press **F5**:
+
+| Configuration | What it does |
+|---|---|
+| 1a. Build UBC / 1b. Build Western / 1c. Build both | Step 4 |
+| 2. Run API + map | Step 5 |
+| Tests | Runs `pytest` |
+
+> Don't use the ▶ button at the top right while `build.py` is open. It runs that single file
+> with whichever Python VS Code has selected, which may not be your `.venv`.
+
+---
+
+## Using the map
+
+- **Campus:** choose UBC or Western from the dropdown.
+- **From / To:** type a building name ("Koerner", "Middlesex"), an address, or `lat, lon`, then
+  pick a result. You can also click the map, and drag the pins to adjust.
+- **📍** uses your current location as the start, but only if you're on that campus.
+- **⇅** swaps the start and the destination.
+- **Sliders:** how strongly to prefer shade or lit paths, the time of day (shade changes as the
+  sun moves), and the longest detour allowed compared with the shortest route.
+- **Checkboxes:** never use paths tagged unlit, and avoid stairs.
+
+The API is documented at <http://127.0.0.1:8000/docs>.
+
+---
+
+## Troubleshooting
+
+| You see | Fix |
+|---|---|
+| `_ARRAY_API not found` / "compiled using NumPy 1.x" | You're running Anaconda's Python. `conda deactivate`, `source .venv/bin/activate`, and run it again. Check with `which python`. |
+| `Import "geopandas" could not be resolved` (yellow squiggles) | VS Code is using the wrong interpreter. Redo step 3. |
+| `attempted relative import with no known parent package` | You ran a file inside `src/` directly. Use `python scripts/build_graph.py` instead. |
+| `503 Service Unavailable` / "not built yet" on the map | That campus hasn't been built. Run `python scripts/build_graph.py --area <ubc or western>`. |
+| `No route satisfies these filters` | The filters (unlit paths or stairs) cut the start off from the destination. Untick one. |
+| Build fails while downloading | OpenStreetMap servers are busy. Wait a minute and run it again (finished downloads are cached). |
+| `ModuleNotFoundError: pedroute` | Run `pip install -e .` with `.venv` active. |
+
+---
+
+## Project layout
+
+```
+config.yaml            campus definitions + settings (edit this)
+scripts/build_graph.py builds data/<campus>/ from OpenStreetMap
+src/pedroute/
+  graph.py             download the walking network, campus boundary
+  enrich.py            shade (trees + building shadows), lighting, stairs per path segment
+  routing.py           cost function, filters, detour cap
+  build.py             the build pipeline
+  api.py               web server: /route, /search, /areas, /meta
+web/index.html         the map page
+tests/                 offline tests (pytest)
+data/<campus>/         build output (not in git): graph.pkl, edges.gpkg, places.json …
+```
+
+Open `data/<campus>/edges.gpkg` in QGIS, styled by `shade_14` or `light`, to see the scores on
+a map.
+
+## How routing works
+
+Each path segment's cost is its length times a penalty factor:
+
+```
+cost = length × (1 + shade_weight·(1 − shade_at_hour) + light_weight·(1 − light))
+```
+
+- **Shade** is the fraction of a segment under tree canopy or inside a building's shadow at
+  that hour. Shadows are computed from building heights and the sun position for each campus's
+  own time zone.
+- **Light** is a 0–1 score from nearby streetlights and the OpenStreetMap `lit` tag.
+- **Filters** remove paths from the search entirely; they don't just add cost.
+- If the preferred route is longer than *max detour × shortest*, the weights are softened
+  until the route fits.
+
+## Improving the data
+
+OpenStreetMap has few trees and streetlights mapped on these campuses. For better results,
+download campus or city open-data layers (tree canopy, street trees, buildings with heights,
+streetlights). Save them in `data/`, set `canopy_path`, `trees_path`, `buildings_path` or
+`lights_path` under that campus in `config.yaml`, and rebuild.
+
+- **UBC:** UBC Campus + Community Planning / UBC GIS, City of Vancouver Open Data, and
+  LidarBC.
+- **Western:** City of London Open Data, Western Facilities Management, and the Map & Data
+  Centre in Western Libraries.
+
+To add another campus, add an entry under `areas:` in `config.yaml` and build it.
