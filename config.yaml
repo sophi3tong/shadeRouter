@@ -1,0 +1,23 @@
+# Campuses. Build one with:  python scripts/build_graph.py --area ubc
+#                   or all:   python scripts/build_graph.py
+#
+# Each area uses the OSM boundary of `place` (grown by `buffer_m`). If that name doesn't
+# geocode to a polygon, it falls back to a circle of `radius_m` around `center` [lat, lon].
+
+areas:
+  ubc:
+    name: "UBC Vancouver"
+    place: "University of British Columbia, Vancouver, British Columbia, Canada"
+    center: [49.2625, -123.2500]
+    radius_m: 1800
+    buffer_m: 150
+
+  western:
+    name: "Western University (London, ON)"
+    place: "Western University, London, Ontario, Canada"
+    center: [43.0090, -81.2737]
+    radius_m: 1300
+    buffer_m: 150
+
+# Outputs go to data/<area>/graph.pkl and data/<area>/places.json.
+output_dir: "data"

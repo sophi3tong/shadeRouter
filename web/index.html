@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>pedroute</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+  html, body, #map { margin: 0; height: 100%; font: 14px system-ui, sans-serif; }
+  #panel { position: absolute; top: 12px; left: 12px; width: 310px; max-width: calc(100% - 48px);
+           max-height: calc(100% - 48px); overflow-y: auto; background: #fff; padding: 14px;
+           border-radius: 10px; box-shadow: 0 2px 12px rgba(0,0,0,.2); box-sizing: border-box; }
+  #panel h1 { font-size: 16px; margin: 0 0 10px; }
+  h2 { font-size: 13px; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .04em; color: #444; }
+  label.f { display: block; margin: 10px 0 3px; font-weight: 600; }
+  select, input[type=text] { width: 100%; box-sizing: border-box; padding: 6px; font: inherit; }
+  .field { display: flex; gap: 6px; align-items: center; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  .row { display: flex; gap: 8px; margin-top: 10px; }
+  .row button { flex: 1; padding: 6px; font: inherit; cursor: pointer; }
+  .mode { display: flex; gap: 14px; margin-top: 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { position: relative; }
+  .chip input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .chip span { display: inline-block; padding: 5px 10px; border: 1px solid #bbb; border-radius: 999px;
+               font-size: 13px; user-select: none; }
+  .chip input:checked + span { background: #1565c0; border-color: #1565c0; color: #fff; }
+  .chip input:focus-visible + span { outline: 2px solid #1565c0; outline-offset: 2px; }
+  #stats { margin-top: 14px; line-height: 1.5; }
+  #stats b.big { font-size: 20px; color: #1565c0; }
+  .summary { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: #444; margin-top: 4px; }
+  .hint { color: #666; font-size: 12px; }
+  .err { color: #c62828; }
+  details { margin-top: 12px; border-top: 1px solid #eee; padding-top: 8px; }
+  summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+  ol#steps { list-style: none; padding: 0; margin: 6px 0 0; }
+  ol#steps li { display: flex; gap: 10px; padding: 8px 4px; border-bottom: 1px solid #f0f0f0;
+                cursor: pointer; border-radius: 6px; }
+  ol#steps li:hover, ol#steps li.active { background: #e8f0fe; }
+  .ico { width: 22px; flex: none; text-align: center; font-size: 16px; line-height: 20px; }
+  .dist { color: #666; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="panel">
+  <h1>Campus walking routes</h1>
+  <label class="f" for="area">Campus</label>
+  <select id="area"></select>
+
+  <label class="f" for="from">Start</label>
+  <div class="field"><span class="dot" style="background:#2e7d32"></span>
+    <input id="from" type="text" list="places" placeholder="Building name or click map" /></div>
+  <label class="f" for="to">Destination</label>
+  <div class="field"><span class="dot" style="background:#c62828"></span>
+    <input id="to" type="text" list="places" placeholder="Building name or click map" /></div>
+  <datalist id="places"></datalist>
+
+  <div class="hint" style="margin-top:10px">Map click sets:</div>
+  <div class="mode">
+    <label><input type="radio" name="mode" value="0" checked /> Start</label>
+    <label><input type="radio" name="mode" value="1" /> Destination</label>
+  </div>
+  <div class="row"><button id="swap">⇅ Swap</button><button id="reset">Clear</button></div>
+
+  <h2>Route priorities</h2>
+  <div class="chips" id="factors"></div>
+  <label class="f" for="detour" style="font-weight:400">How far out of the way?</label>
+  <select id="detour">
+    <option value="1.2">Up to 20% longer</option>
+    <option value="1.5" selected>Up to 50% longer</option>
+    <option value="2">Up to twice as long</option>
+  </select>
+
+  <div id="stats"></div>
+  <details id="dirs" hidden>
+    <summary id="dirsSummary">Step-by-step directions</summary>
+    <ol id="steps"></ol>
+  </details>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const COLORS = ["#2e7d32", "#c62828"];
+const EMPTY = { type: "FeatureCollection", features: [] };
+const ICONS = { straight: "↑", "slight left": "↖", "slight right": "↗", left: "←", right: "→",
+                "sharp left": "↙", "sharp right": "↘", "u-turn": "↶" };
+const map = new maplibregl.Map({
+  container: "map",
+  style: { version: 8, sources: { osm: { type: "raster", tileSize: 256,
+      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+      attribution: "© OpenStreetMap contributors" } },
+    layers: [{ id: "osm", type: "raster", source: "osm" }] },
+  center: [-123.25, 49.2625], zoom: 14,
+});
+
+let areas = {}, places = [];
+const pts = [null, null];        // [start, destination] as {lng, lat}
+const markers = [null, null];
+const inputs = [$("from"), $("to")];
+let reqId = 0;
+
+const mode = () => +document.querySelector("input[name=mode]:checked").value;
+const setMode = i => { document.querySelector(`input[name=mode][value="${i}"]`).checked = true; };
+const fmtLL = ll => `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`;
+const fmtDist = m => m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+async function loadFactors() {
+  const f = await (await fetch("/factors")).json();
+  $("factors").innerHTML = Object.entries(f).map(([id, label]) =>
+    `<label class="chip"><input type="checkbox" value="${id}" /><span>${esc(label)}</span></label>`).join("");
+  $("factors").querySelectorAll("input").forEach(cb => cb.onchange = go);
+}
+const chosenFactors = () => [...$("factors").querySelectorAll("input:checked")].map(cb => cb.value);
+$("detour").onchange = go;
+
+async function loadAreas() {
+  areas = await (await fetch("/areas")).json();
+  const sel = $("area");
+  sel.innerHTML = Object.entries(areas).map(([id, a]) =>
+    `<option value="${id}">${esc(a.name)}${a.built ? "" : " (not built yet)"}</option>`).join("");
+  const firstBuilt = Object.keys(areas).find(id => areas[id].built);
+  if (firstBuilt) sel.value = firstBuilt;
+  showArea();
+}
+
+async function showArea() {
+  reset();
+  const id = $("area").value, a = areas[id];
+  if (!a) return;
+  if (a.center) map.jumpTo({ center: [a.center[1], a.center[0]], zoom: 15 });
+  if (!a.built) {
+    $("stats").innerHTML = `<span class="err">Not built yet. Run: python scripts/build_graph.py --area ${id}</span>`;
+    places = []; $("places").innerHTML = "";
+    return;
+  }
+  const [m, p] = await Promise.all([
+    fetch(`/meta?area=${id}`).then(r => r.json()),
+    fetch(`/places?area=${id}`).then(r => r.json()),
+  ]);
+  map.fitBounds([[m.bbox[0], m.bbox[1]], [m.bbox[2], m.bbox[3]]], { padding: 40, duration: 0 });
+  places = p;
+  $("places").innerHTML = places.map(pl => `<option value="${esc(pl.name)}">`).join("");
+}
+$("area").onchange = showArea;
+
+map.on("load", () => {
+  for (const id of ["shortest", "route", "legs", "step"])
+    map.addSource(id, { type: "geojson", data: EMPTY });
+  map.addLayer({ id: "shortest", type: "line", source: "shortest",
+    paint: { "line-color": "#666", "line-width": 4, "line-dasharray": [1.5, 1.5], "line-opacity": 0.7 },
+    layout: { "line-cap": "round", "line-join": "round" } });
+  map.addLayer({ id: "route-casing", type: "line", source: "route",
+    paint: { "line-color": "#fff", "line-width": 9 },
+    layout: { "line-cap": "round", "line-join": "round" } });
+  map.addLayer({ id: "route", type: "line", source: "route",
+    paint: { "line-color": "#1565c0", "line-width": 5 },
+    layout: { "line-cap": "round", "line-join": "round" } });
+  map.addLayer({ id: "legs", type: "line", source: "legs",
+    paint: { "line-color": "#1565c0", "line-width": 2, "line-dasharray": [2, 2] } });
+  map.addLayer({ id: "step", type: "circle", source: "step",
+    paint: { "circle-radius": 8, "circle-color": "#fff", "circle-stroke-color": "#1565c0",
+             "circle-stroke-width": 3 } });
+  loadFactors().then(loadAreas);
+});
+
+function setPoint(i, lngLat, label) {
+  pts[i] = { lng: lngLat.lng, lat: lngLat.lat };
+  if (!markers[i]) {
+    markers[i] = new maplibregl.Marker({ color: COLORS[i], draggable: true }).setLngLat(lngLat).addTo(map);
+    markers[i].on("dragend", () => {
+      const ll = markers[i].getLngLat();
+      pts[i] = { lng: ll.lng, lat: ll.lat };
+      inputs[i].value = fmtLL(ll);
+      go();
+    });
+  } else {
+    markers[i].setLngLat(lngLat);
+  }
+  inputs[i].value = label ?? fmtLL(lngLat);
+  go();
+}
+
+map.on("click", e => {
+  const i = mode();
+  setPoint(i, e.lngLat);
+  if (i === 0) setMode(1);   // after picking a start, further clicks set the destination
+});
+
+inputs.forEach((inp, i) => {
+  inp.addEventListener("change", () => {
+    const q = inp.value.trim().toLowerCase();
+    if (!q) return;
+    const pl = places.find(p => p.name.toLowerCase() === q)
+            || places.find(p => p.name.toLowerCase().includes(q));
+    if (pl) {
+      setPoint(i, { lng: pl.lon, lat: pl.lat }, pl.name);
+      if (i === 0) setMode(1);
+      if (!pts[1 - i]) map.flyTo({ center: [pl.lon, pl.lat] });
+    } else {
+      $("stats").innerHTML = `<span class="err">No place matching “${esc(inp.value)}”.</span>`;
+    }
+  });
+});
+
+function clearRoute() {
+  for (const id of ["shortest", "route", "legs", "step"]) map.getSource(id)?.setData(EMPTY);
+  $("stats").innerHTML = "";
+  $("dirs").hidden = true;
+  $("steps").innerHTML = "";
+}
+
+function reset() {
+  for (const i of [0, 1]) { markers[i]?.remove(); markers[i] = null; pts[i] = null; inputs[i].value = ""; }
+  setMode(0);
+  clearRoute();
+}
+$("reset").onclick = reset;
+
+$("swap").onclick = () => {
+  const vals = inputs.map(x => x.value);
+  [pts[0], pts[1]] = [pts[1], pts[0]];
+  for (const i of [0, 1]) {
+    markers[i]?.remove(); markers[i] = null;
+    const p = pts[i];
+    pts[i] = null;
+    if (p) setPoint(i, p, vals[1 - i]); else inputs[i].value = "";
+  }
+  go();
+};
+
+function stepIcon(s) {
+  if (s.kind === "arrive") return "⚑";
+  if (s.kind === "stairs") return "▤";
+  if (s.kind === "crossing") return "⇄";
+  const t = s.instruction.match(/^Turn (slight left|slight right|sharp left|sharp right|left|right)/);
+  if (t) return ICONS[t[1]];
+  if (s.instruction.startsWith("Make a U-turn")) return ICONS["u-turn"];
+  return "↑";
+}
+
+function summaryLine(s, factors) {
+  const pct = v => `${Math.round(v * 100)}%`;
+  const parts = [`${pct(s.shade)} shaded`, `${pct(s.main_road)} by main roads`,
+                 `${s.crossings} crossing${s.crossings === 1 ? "" : "s"}`,
+                 `${s.stairs} stair section${s.stairs === 1 ? "" : "s"}`];
+  if (factors.includes("Well-lit paths")) parts.push(`${pct(s.lit)} lit`);
+  if (factors.includes("Covered walkways (rain)")) parts.push(`${pct(s.covered)} covered`);
+  if (factors.includes("Parks & green space")) parts.push(`${pct(s.green)} green space`);
+  if (factors.includes("Paved surfaces")) parts.push(`${pct(1 - s.unpaved)} paved`);
+  return parts.map(p => `<span>${p}</span>`).join("");
+}
+
+function showDirections(steps) {
+  const dest = inputs[1].value && !/^-?\d/.test(inputs[1].value) ? inputs[1].value : null;
+  $("steps").innerHTML = steps.map((s, i) => {
+    const text = s.kind === "arrive" && dest ? `Arrive at ${dest}` : s.instruction;
+    const meta = [s.distance_m ? fmtDist(s.distance_m) : "", s.near && s.kind !== "arrive" ? `near ${esc(s.near)}` : ""]
+      .filter(Boolean).join(" · ");
+    const dist = meta ? `<div class="dist">${meta}</div>` : "";
+    return `<li data-i="${i}"><span class="ico">${stepIcon(s)}</span><div>${esc(text)}${dist}</div></li>`;
+  }).join("");
+  $("dirsSummary").textContent = `Step-by-step directions (${steps.length} steps)`;
+  $("dirs").hidden = false;
+  $("steps").querySelectorAll("li").forEach(li => li.onclick = () => {
+    const s = steps[+li.dataset.i];
+    $("steps").querySelectorAll("li.active").forEach(x => x.classList.remove("active"));
+    li.classList.add("active");
+    map.getSource("step").setData({ type: "Point", coordinates: s.location });
+    map.flyTo({ center: s.location, zoom: Math.max(map.getZoom(), 17.5) });
+  });
+}
+
+async function go() {
+  if (!pts[0] || !pts[1]) { clearRoute(); return; }
+  const id = ++reqId;
+  const q = new URLSearchParams({
+    area: $("area").value,
+    from_lat: pts[0].lat, from_lon: pts[0].lng, to_lat: pts[1].lat, to_lon: pts[1].lng,
+    factors: chosenFactors().join(","), max_detour: $("detour").value,
+  });
+  $("stats").innerHTML = '<span class="hint">Routing…</span>';
+  const res = await fetch(`/route?${q}`);
+  const data = await res.json();
+  if (id !== reqId) return;   // a newer request has started
+  if (!res.ok) { clearRoute(); $("stats").innerHTML = `<span class="err">${esc(data.detail || "Error")}</span>`; return; }
+  const r = data.route, sh = data.shortest, c = r.geometry.coordinates;
+  map.getSource("route").setData(r.geometry);
+  const differs = r.length_m !== sh.length_m || JSON.stringify(c) !== JSON.stringify(sh.geometry.coordinates);
+  map.getSource("shortest").setData(differs ? sh.geometry : EMPTY);
+  map.getSource("step").setData(EMPTY);
+  // Dashed connectors from the exact clicked points to where the route starts/ends.
+  map.getSource("legs").setData({ type: "FeatureCollection", features: [
+    { type: "Feature", geometry: { type: "LineString", coordinates: [[pts[0].lng, pts[0].lat], c[0]] } },
+    { type: "Feature", geometry: { type: "LineString", coordinates: [c[c.length - 1], [pts[1].lng, pts[1].lat]] } },
+  ] });
+
+  let html = `<b class="big">${Math.max(1, Math.round(r.minutes))} min</b> walk · ${fmtDist(r.length_m)}`;
+  if (data.factors.length) {
+    const extra = r.length_m - sh.length_m;
+    html += `<div class="hint">Prioritising: ${data.factors.map(esc).join(", ")}</div>`;
+    html += differs
+      ? `<div class="hint">+${fmtDist(extra)} vs the shortest route (dashed grey, ${Math.max(1, Math.round(sh.minutes))} min)</div>`
+      : `<div class="hint">The shortest route already fits these priorities best.</div>`;
+  }
+  html += `<div class="summary">${summaryLine(r.summary, data.factors)}</div>`;
+  $("stats").innerHTML = html;
+  showDirections(r.directions);
+}
+</script>
+</body>
+</html>

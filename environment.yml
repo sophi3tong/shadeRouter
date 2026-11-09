@@ -1,0 +1,16 @@
+name: pedroute
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - osmnx>=2.0
+  - geopandas>=1.0
+  - shapely>=2.0
+  - pyyaml
+  - fastapi
+  - uvicorn
+  - pytest
+  - httpx
+  - ruff
+  - pip
+# After creating:  conda activate pedroute && pip install -e . --no-deps

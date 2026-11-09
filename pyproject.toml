@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pedroute"
+version = "0.1.0"
+description = "Pedestrian routing with route priorities for UBC and Western University campuses"
+requires-python = ">=3.10"
+dependencies = [
+    "osmnx>=2.0",
+    "networkx>=3.2",
+    "geopandas>=1.0",
+    "shapely>=2.0",
+    "pandas",
+    "numpy",
+    "pyyaml",
+    "fastapi>=0.110",
+    "uvicorn[standard]",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "httpx", "ruff"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
