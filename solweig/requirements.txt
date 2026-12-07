@@ -1,3 +1,4 @@
+# Python 3.11-3.13 only (solweig does not support 3.14 yet)
 # Pipeline (offline, run once per study area / date)
 solweig>=0.1.0b104
 laspy[lazrs]>=2.5

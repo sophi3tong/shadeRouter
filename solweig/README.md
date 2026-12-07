@@ -23,10 +23,16 @@ LiDAR (.las) ──► DSM + CDSM ──► SOLWEIG, every hour ──► shade 
 
 ## Quick start (macOS, from the repo root)
 
+**Needs Python 3.11, 3.12 or 3.13.** SOLWEIG doesn't support 3.14 yet. On a Mac with Homebrew,
+use `python3.12` (install it with `brew install python@3.12` if needed). Run `conda deactivate` first if
+your prompt shows `(base)`.
+
 ```bash
 cd solweig
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
+python --version          # must be 3.11–3.13
+pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
