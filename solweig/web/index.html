@@ -13,14 +13,21 @@
 
 <aside id="panel" aria-label="Route planner">
   <header class="brand">
-    <h1>Shade Router</h1>
+    <div class="brand-row">
+      <h1>Shade Router</h1>
+      <div class="brand-btns">
+        <button id="fold-all" class="text-btn small-btn">Collapse all</button>
+        <button id="hide-panel" class="text-btn small-btn" aria-controls="panel">Hide panel</button>
+      </div>
+    </div>
     <p class="sub">Shaded, accessible walking routes · shade modelled with SOLWEIG for <span id="model-date">…</span></p>
   </header>
 
   <div class="campus-switch" role="radiogroup" aria-label="Campus" id="campus-switch"></div>
   <p id="campus-missing" class="notice" hidden></p>
 
-  <section class="card trip" aria-label="Trip">
+  <details class="card fold trip" data-fold="trip" open>
+    <summary><span class="fold-title">Trip</span><span class="fold-value" id="sum-trip"></span></summary>
     <label class="field-label" for="from">Start</label>
     <div class="pt-row">
       <input id="from" type="search" placeholder="Building, address, or click the map" autocomplete="off">
@@ -44,25 +51,27 @@
       </div>
       <small id="depart-help">The shade map updates as you move the slider.</small>
     </div>
-  </section>
+  </details>
 
-  <section class="card" aria-labelledby="mode-h">
-    <h2 id="mode-h">How are you getting around?</h2>
+  <details class="card fold" data-fold="mode" open>
+    <summary><span class="fold-title" id="mode-h">Getting around</span><span class="fold-value" id="sum-mode"></span></summary>
     <div class="pills" role="radiogroup" aria-labelledby="mode-h">
       <button role="radio" data-mode="walk" aria-checked="true">Walking</button>
       <button role="radio" data-mode="wheelchair" aria-checked="false">Wheelchair</button>
       <button role="radio" data-mode="mobility_aid" aria-checked="false">Cane or walker</button>
       <button role="radio" data-mode="stroller" aria-checked="false">Stroller</button>
     </div>
-  </section>
+  </details>
 
-  <section class="card" aria-labelledby="pref-h">
-    <h2 id="pref-h">Shade vs. time</h2>
+  <details class="card fold" data-fold="pref">
+    <summary><span class="fold-title">Shade vs. time</span><span class="fold-value" id="sum-pref"></span></summary>
     <label for="extra" class="slider-label">Extra time I'll accept for more shade: <strong id="extra-label">+20%</strong></label>
     <input id="extra" type="range" min="0" max="60" step="5" value="20">
     <div class="scale"><span>Fastest</span><span>Shadiest</span></div>
+  </details>
 
-    <h2 class="sub-h">Accessibility</h2>
+  <details class="card fold" data-fold="access">
+    <summary><span class="fold-title">Accessibility</span><span class="fold-value" id="sum-access"></span></summary>
     <label for="grade" class="slider-label">Steepest slope allowed: <strong id="grade-label">no limit</strong></label>
     <input id="grade" type="range" min="2" max="16" step="0.5" value="16" aria-describedby="grade-help">
     <small id="grade-help">Accessible ramps: at most 8.33% (1:12). Sidewalks: ideally under 5%.</small>
@@ -70,7 +79,7 @@
     <label class="check"><input type="checkbox" id="avoid-kerbs"> Avoid raised curbs (no curb cut)</label>
     <label class="check"><input type="checkbox" id="avoid-rough"> Avoid cobblestones, gravel and rough surfaces</label>
     <label class="check"><input type="checkbox" id="min-width"> Paths at least 0.9 m wide</label>
-  </section>
+  </details>
 
   <nav class="tabs" role="tablist" aria-label="Results">
     <button role="tab" id="tab-routes" aria-controls="pane-routes" aria-selected="true">Routes</button>
@@ -81,11 +90,11 @@
   <section id="pane-routes" role="tabpanel" aria-labelledby="tab-routes" class="pane">
     <p class="empty" id="routes-empty">Set a start and destination to see shaded routes.</p>
     <div id="route-cards"></div>
-    <figure id="profile" hidden>
-      <figcaption>Elevation and shade along the route</figcaption>
+    <details id="profile" class="card fold" data-fold="profile" open hidden>
+      <summary><span class="fold-title">Elevation and shade</span><span class="fold-value">along the route</span></summary>
       <svg id="profile-svg" role="img" aria-labelledby="profile-desc" preserveAspectRatio="none"></svg>
       <p id="profile-desc" class="small"></p>
-    </figure>
+    </details>
   </section>
 
   <section id="pane-directions" role="tabpanel" aria-labelledby="tab-directions" class="pane" hidden>
@@ -113,6 +122,8 @@
   </section>
 </aside>
 
+<button id="show-panel" class="show-panel" aria-controls="panel" hidden>Show route planner</button>
+
 <main id="map" aria-label="Map. Drag to pan; right-click and drag, or Ctrl and drag, to rotate and tilt."></main>
 
 <div id="view-switch" class="view-switch" role="group" aria-label="Map type">
@@ -121,20 +132,11 @@
   <button id="toggle-3d" aria-pressed="false">3D</button>
 </div>
 
-<div id="camera" class="camera" role="group" aria-label="Camera">
-  <button data-cam="zoomin">Zoom in</button>
-  <button data-cam="zoomout">Zoom out</button>
-  <button data-cam="rotl">Rotate left</button>
-  <button data-cam="rotr">Rotate right</button>
-  <button data-cam="tiltup">Tilt more</button>
-  <button data-cam="tiltdn">Tilt less</button>
-  <button data-cam="north">Face north</button>
-  <button data-cam="orbit" aria-pressed="false">Orbit route</button>
-  <button data-cam="fit">Show route</button>
-</div>
 
-<div id="shade-ctl" class="shade-ctl">
-  <label class="check"><input type="checkbox" id="shade-on" checked> Shade map <strong id="shade-hour"></strong></label>
+<div class="map-right">
+<details id="shade-ctl" class="shade-ctl fold-float" data-fold="shade" open>
+  <summary>Shade map <strong id="shade-hour"></strong></summary>
+  <label class="check"><input type="checkbox" id="shade-on" checked> Show shade map</label>
   <label class="sr-only" for="shade-opacity">Shade map opacity</label>
   <input id="shade-opacity" type="range" min="0" max="1" step="0.05" value="0.8">
   <div class="legend" aria-label="Legend">
@@ -145,6 +147,21 @@
   <div class="legend route-legend" aria-label="Route colours">
     <span class="grad"></span><span>Route: shaded to sunny</span>
   </div>
+</details>
+<details id="camera" class="camera fold-float" data-fold="camera">
+  <summary>Camera</summary>
+  <div class="cam-btns" role="group" aria-label="Camera">
+  <button data-cam="zoomin">Zoom in</button>
+  <button data-cam="zoomout">Zoom out</button>
+  <button data-cam="rotl">Rotate left</button>
+  <button data-cam="rotr">Rotate right</button>
+  <button data-cam="tiltup">Tilt more</button>
+  <button data-cam="tiltdn">Tilt less</button>
+  <button data-cam="north">Face north</button>
+  <button data-cam="orbit" aria-pressed="false">Orbit route</button>
+  <button data-cam="fit">Show route</button>
+  </div>
+</details>
 </div>
 
 <div id="hint" class="hint" role="note">Right-click and drag (or Ctrl and drag) to rotate and tilt. Two fingers on touch screens.</div>

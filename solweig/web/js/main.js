@@ -106,7 +106,7 @@ const directions = new Directions({
 function setPoint(which, ll, label) {
   if (which === 'start') { state.origin = ll; $('from').value = label || ''; } else { state.dest = ll; $('to').value = label || ''; }
   smap.setPoint(which, ll);
-  saveHash();
+  syncSummaries(); saveHash();
   requestRoute();
 }
 
@@ -134,7 +134,7 @@ $('swap').addEventListener('click', () => {
   const [o, d, fo, to] = [state.origin, state.dest, $('from').value, $('to').value];
   state.origin = d; state.dest = o; $('from').value = to; $('to').value = fo;
   smap.setPoint('start', state.origin); smap.setPoint('end', state.dest);
-  saveHash(); requestRoute();
+  syncSummaries(); saveHash(); requestRoute();
 });
 $('locate').addEventListener('click', () => {
   navigator.geolocation?.getCurrentPosition(
@@ -162,6 +162,22 @@ function syncControls() {
   dep.value = state.depart; $('depart-label').textContent = fmtClock(state.depart);
   const hr = smap.setShadeHour(state.depart);
   $('shade-hour').textContent = hr == null ? '' : `at ${fmtClock(hr)}`;
+  syncSummaries();
+}
+// One-line summaries shown on each collapsible section's header when it is closed.
+function syncSummaries() {
+  const name = (inp) => inp.value.trim().split(',')[0];
+  const ends = [name($('from')), name($('to'))].filter(Boolean).join(' to ');
+  $('sum-trip').textContent = [ends, `leave ${fmtClock(state.depart)}`].filter(Boolean).join(', ');
+  $('sum-mode').textContent = document.querySelector(`[data-mode="${state.mode}"]`).textContent;
+  $('sum-pref').textContent = state.extra ? `up to +${state.extra}% time` : 'fastest only';
+  const acc = [];
+  if (state.grade != null) acc.push(`max ${state.grade}%`);
+  if (state.avoidStairs) acc.push('no stairs');
+  if (state.avoidKerbs) acc.push('no raised curbs');
+  if (state.avoidRough) acc.push('smooth only');
+  if (state.minWidth) acc.push('0.9 m wide');
+  $('sum-access').textContent = acc.length ? acc.join(', ') : 'no limits';
 }
 document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { applyModeDefaults(b.dataset.mode); changed(); }));
 document.querySelector('.pills').addEventListener('keydown', (e) => {
@@ -210,6 +226,39 @@ document.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click
 $('shade-on').addEventListener('change', (e) => smap.setShadeVisible(e.target.checked));
 $('shade-opacity').addEventListener('input', (e) => smap.setShadeOpacity(+e.target.value));
 setTimeout(() => $('hint').classList.add('fade'), 9000);
+
+// ------------------------------------------------------------------ collapsible menus
+// Open/closed state of every section is remembered between visits.
+const FOLD_KEY = 'shade-router-folds';
+const folds = JSON.parse(localStorage.getItem(FOLD_KEY) || '{}');
+const foldEls = [...document.querySelectorAll('details[data-fold]')];
+const panelFolds = foldEls.filter((d) => d.closest('#panel'));
+function syncFoldAll() {
+  $('fold-all').textContent = panelFolds.some((d) => d.open) ? 'Collapse all' : 'Expand all';
+}
+for (const d of foldEls) {
+  if (d.dataset.fold in folds) d.open = folds[d.dataset.fold];
+  d.addEventListener('toggle', () => {
+    folds[d.dataset.fold] = d.open; localStorage.setItem(FOLD_KEY, JSON.stringify(folds)); syncFoldAll();
+  });
+}
+syncFoldAll();
+$('fold-all').addEventListener('click', () => {
+  const open = !panelFolds.some((d) => d.open);
+  panelFolds.forEach((d) => { d.open = open; });
+});
+function setPanelHidden(hidden) {
+  document.body.classList.toggle('panel-hidden', hidden);
+  $('panel').hidden = hidden; $('show-panel').hidden = !hidden;
+  localStorage.setItem('shade-router-panel-hidden', hidden ? '1' : '');
+  (hidden ? $('show-panel') : $('hide-panel')).focus({ preventScroll: true });
+  smap.map.resize();
+}
+$('hide-panel').addEventListener('click', () => setPanelHidden(true));
+$('show-panel').addEventListener('click', () => setPanelHidden(false));
+if (localStorage.getItem('shade-router-panel-hidden')) {
+  document.body.classList.add('panel-hidden'); $('panel').hidden = true; $('show-panel').hidden = false;
+}
 
 // ------------------------------------------------------------------ tabs
 function showTab(name) {
