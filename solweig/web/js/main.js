@@ -288,6 +288,13 @@ document.addEventListener('pointerdown', (e) => {
   if (!$('options-pop').hidden && !$('options-pop').contains(e.target) && e.target !== $('open-options')) openOptions(false);
 });
 pinOptions(!!localStorage.getItem(PIN_KEY));
+// The elevation and shade chart is off unless turned on in Options (remembered).
+const PROFILE_KEY = 'shade-router-show-profile';
+$('show-profile').checked = !!localStorage.getItem(PROFILE_KEY);
+$('show-profile').addEventListener('change', (e) => {
+  localStorage.setItem(PROFILE_KEY, e.target.checked ? '1' : '');
+  $('profile').hidden = !e.target.checked || !state.selected;
+});
 
 if (localStorage.getItem('shade-router-panel-hidden')) {
   document.body.classList.add('panel-hidden'); $('panel').hidden = true; $('show-panel').hidden = false;
@@ -351,7 +358,7 @@ function selectRoute(id, fit = false) {
   if (!r) return;
   smap.showRoutes(state.routes, id, fit);
   renderCards();
-  $('profile').hidden = false;
+  $('profile').hidden = !$('show-profile').checked;
   drawProfile($('profile-svg'), $('profile-desc'), r.elevation_profile, r.summary);
   directions.setRoute(r.steps);
   const s = r.summary;

@@ -79,9 +79,7 @@ input[type=range] { accent-color: var(--accent); width: 100%; }
 .rc-sub { font-size: 12.5px; color: var(--muted); margin: 2px 0 6px; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--soft); }
-.chip.shade { background: #dbeafe; color: #1e3a8a; } .chip.sun { background: #ffedd5; color: #9a3412; }
-.chip.warn { background: #fee2e2; color: var(--warn); } .chip.caution { background: #fef3c7; color: var(--caution); }
-.chip.ok { background: #d1fae5; color: var(--ok); }
+/* chips are deliberately all one neutral colour */
 
 #profile { margin: 8px 0 0; }
 #profile-svg { width: 100%; height: 120px; background: var(--soft); border-radius: 10px; }
