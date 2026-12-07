@@ -130,6 +130,15 @@ The API is documented at <http://127.0.0.1:8000/docs>.
 
 ---
 
+## SOLWEIG shade routing (Lab 4)
+
+`solweig/` is a separate app that routes using hourly shadow maps from SOLWEIG (GEOG 4221A Lab 4)
+instead of the OSM-based shade estimate. It also has wheelchair/accessibility filters, Map/Satellite/3D
+views, spoken directions and landmark photos. It is free to run with no API keys.
+See [`solweig/README.md`](solweig/README.md).
+
+---
+
 ## Project layout
 
 ```
