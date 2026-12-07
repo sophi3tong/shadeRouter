@@ -53,32 +53,14 @@
     </div>
   </details>
 
-  <details class="card fold" data-fold="mode" open>
-    <summary><span class="fold-title" id="mode-h">Getting around</span><span class="fold-value" id="sum-mode"></span></summary>
-    <div class="pills" role="radiogroup" aria-labelledby="mode-h">
-      <button role="radio" data-mode="walk" aria-checked="true">Walking</button>
-      <button role="radio" data-mode="wheelchair" aria-checked="false">Wheelchair</button>
-      <button role="radio" data-mode="mobility_aid" aria-checked="false">Cane or walker</button>
-      <button role="radio" data-mode="stroller" aria-checked="false">Stroller</button>
-    </div>
-  </details>
+  <div class="options-row">
+    <button id="open-options" class="text-btn" aria-haspopup="dialog" aria-controls="options-pop" aria-expanded="false">Options</button>
+    <span id="sum-options-btn" class="options-sum"></span>
+  </div>
 
-  <details class="card fold" data-fold="pref">
-    <summary><span class="fold-title">Shade vs. time</span><span class="fold-value" id="sum-pref"></span></summary>
-    <label for="extra" class="slider-label">Extra time I'll accept for more shade: <strong id="extra-label">+20%</strong></label>
-    <input id="extra" type="range" min="0" max="60" step="5" value="20">
-    <div class="scale"><span>Fastest</span><span>Shadiest</span></div>
-  </details>
-
-  <details class="card fold" data-fold="access">
-    <summary><span class="fold-title">Accessibility</span><span class="fold-value" id="sum-access"></span></summary>
-    <label for="grade" class="slider-label">Steepest slope allowed: <strong id="grade-label">no limit</strong></label>
-    <input id="grade" type="range" min="2" max="16" step="0.5" value="16" aria-describedby="grade-help">
-    <small id="grade-help">Accessible ramps: at most 8.33% (1:12). Sidewalks: ideally under 5%.</small>
-    <label class="check"><input type="checkbox" id="avoid-stairs"> Avoid stairs</label>
-    <label class="check"><input type="checkbox" id="avoid-kerbs"> Avoid raised curbs (no curb cut)</label>
-    <label class="check"><input type="checkbox" id="avoid-rough"> Avoid cobblestones, gravel and rough surfaces</label>
-    <label class="check"><input type="checkbox" id="min-width"> Paths at least 0.9 m wide</label>
+  <details id="options-inline" class="card fold" data-fold="options" open hidden>
+    <summary><span class="fold-title">Route options</span><span class="fold-value" id="sum-options"></span></summary>
+    <div id="options-slot"></div>
   </details>
 
   <nav class="tabs" role="tablist" aria-label="Results">
@@ -121,6 +103,41 @@
     <div id="landmark-cards" class="landmarks"></div>
   </section>
 </aside>
+
+<section id="options-pop" class="options-pop" role="dialog" aria-modal="false" aria-labelledby="options-title" hidden>
+  <div class="options-head">
+    <h2 id="options-title">Route options</h2>
+    <button id="close-options" class="text-btn">Done</button>
+  </div>
+  <div id="options-body">
+    <section class="opt-sec" aria-labelledby="mode-h">
+      <h3 id="mode-h">Getting around</h3>
+    <div class="pills" role="radiogroup" aria-labelledby="mode-h">
+      <button role="radio" data-mode="walk" aria-checked="true">Walking</button>
+      <button role="radio" data-mode="wheelchair" aria-checked="false">Wheelchair</button>
+      <button role="radio" data-mode="mobility_aid" aria-checked="false">Cane or walker</button>
+      <button role="radio" data-mode="stroller" aria-checked="false">Stroller</button>
+    </div>
+    </section>
+    <section class="opt-sec" aria-labelledby="pref-h">
+      <h3 id="pref-h">Shade vs. time</h3>
+    <label for="extra" class="slider-label">Extra time I'll accept for more shade: <strong id="extra-label">+20%</strong></label>
+    <input id="extra" type="range" min="0" max="60" step="5" value="20">
+    <div class="scale"><span>Fastest</span><span>Shadiest</span></div>
+    </section>
+    <section class="opt-sec" aria-labelledby="access-h">
+      <h3 id="access-h">Accessibility</h3>
+    <label for="grade" class="slider-label">Steepest slope allowed: <strong id="grade-label">no limit</strong></label>
+    <input id="grade" type="range" min="2" max="16" step="0.5" value="16" aria-describedby="grade-help">
+    <small id="grade-help">Accessible ramps: at most 8.33% (1:12). Sidewalks: ideally under 5%.</small>
+    <label class="check"><input type="checkbox" id="avoid-stairs"> Avoid stairs</label>
+    <label class="check"><input type="checkbox" id="avoid-kerbs"> Avoid raised curbs (no curb cut)</label>
+    <label class="check"><input type="checkbox" id="avoid-rough"> Avoid cobblestones, gravel and rough surfaces</label>
+    <label class="check"><input type="checkbox" id="min-width"> Paths at least 0.9 m wide</label>
+    </section>
+    <label class="check pin-opt"><input type="checkbox" id="pin-options"> Always show these options in the side panel</label>
+  </div>
+</section>
 
 <button id="show-panel" class="show-panel" aria-controls="panel" hidden>Show route planner</button>
 

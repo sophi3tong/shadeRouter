@@ -169,15 +169,16 @@ function syncSummaries() {
   const name = (inp) => inp.value.trim().split(',')[0];
   const ends = [name($('from')), name($('to'))].filter(Boolean).join(' to ');
   $('sum-trip').textContent = [ends, `leave ${fmtClock(state.depart)}`].filter(Boolean).join(', ');
-  $('sum-mode').textContent = document.querySelector(`[data-mode="${state.mode}"]`).textContent;
-  $('sum-pref').textContent = state.extra ? `up to +${state.extra}% time` : 'fastest only';
+  const mode = document.querySelector(`[data-mode="${state.mode}"]`).textContent;
+  const pref = state.extra ? `up to +${state.extra}% time` : 'fastest only';
   const acc = [];
   if (state.grade != null) acc.push(`max ${state.grade}%`);
   if (state.avoidStairs) acc.push('no stairs');
   if (state.avoidKerbs) acc.push('no raised curbs');
   if (state.avoidRough) acc.push('smooth only');
   if (state.minWidth) acc.push('0.9 m wide');
-  $('sum-access').textContent = acc.length ? acc.join(', ') : 'no limits';
+  const opts = [mode, pref, acc.length ? acc.join(', ') : 'no slope or step limits'].join(', ');
+  $('sum-options').textContent = opts; $('sum-options-btn').textContent = opts;
 }
 document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { applyModeDefaults(b.dataset.mode); changed(); }));
 document.querySelector('.pills').addEventListener('keydown', (e) => {
@@ -232,9 +233,9 @@ setTimeout(() => $('hint').classList.add('fade'), 9000);
 const FOLD_KEY = 'shade-router-folds';
 const folds = JSON.parse(localStorage.getItem(FOLD_KEY) || '{}');
 const foldEls = [...document.querySelectorAll('details[data-fold]')];
-const panelFolds = foldEls.filter((d) => d.closest('#panel'));
+const panelFolds = () => foldEls.filter((d) => d.closest('#panel') && !d.hidden);
 function syncFoldAll() {
-  $('fold-all').textContent = panelFolds.some((d) => d.open) ? 'Collapse all' : 'Expand all';
+  $('fold-all').textContent = panelFolds().some((d) => d.open) ? 'Collapse all' : 'Expand all';
 }
 for (const d of foldEls) {
   if (d.dataset.fold in folds) d.open = folds[d.dataset.fold];
@@ -244,8 +245,8 @@ for (const d of foldEls) {
 }
 syncFoldAll();
 $('fold-all').addEventListener('click', () => {
-  const open = !panelFolds.some((d) => d.open);
-  panelFolds.forEach((d) => { d.open = open; });
+  const open = !panelFolds().some((d) => d.open);
+  panelFolds().forEach((d) => { d.open = open; });
 });
 function setPanelHidden(hidden) {
   document.body.classList.toggle('panel-hidden', hidden);
@@ -256,6 +257,38 @@ function setPanelHidden(hidden) {
 }
 $('hide-panel').addEventListener('click', () => setPanelHidden(true));
 $('show-panel').addEventListener('click', () => setPanelHidden(false));
+// ------------------------------------------------------------------ route options
+// Options live in a pop-out menu by default (like Google Maps); ticking
+// "Always show these options in the side panel" moves the same controls into the panel.
+const PIN_KEY = 'shade-router-pin-options';
+function openOptions(open) {
+  if ($('pin-options').checked) return;
+  $('options-pop').hidden = !open;
+  $('open-options').setAttribute('aria-expanded', String(open));
+  if (open) $('close-options').focus({ preventScroll: true });
+}
+function pinOptions(pinned) {
+  $('pin-options').checked = pinned;
+  localStorage.setItem(PIN_KEY, pinned ? '1' : '');
+  (pinned ? $('options-slot') : $('options-pop')).appendChild($('options-body'));
+  $('options-inline').hidden = !pinned;
+  document.querySelector('.options-row').hidden = pinned;
+  $('options-pop').hidden = true;
+  $('open-options').setAttribute('aria-expanded', 'false');
+  if (pinned) $('options-inline').open = true;
+  syncFoldAll();
+}
+$('open-options').addEventListener('click', () => openOptions($('options-pop').hidden));
+$('close-options').addEventListener('click', () => { openOptions(false); $('open-options').focus(); });
+$('pin-options').addEventListener('change', (e) => pinOptions(e.target.checked));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('options-pop').hidden) { openOptions(false); $('open-options').focus(); }
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!$('options-pop').hidden && !$('options-pop').contains(e.target) && e.target !== $('open-options')) openOptions(false);
+});
+pinOptions(!!localStorage.getItem(PIN_KEY));
+
 if (localStorage.getItem('shade-router-panel-hidden')) {
   document.body.classList.add('panel-hidden'); $('panel').hidden = true; $('show-panel').hidden = false;
 }
