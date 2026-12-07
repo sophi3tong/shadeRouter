@@ -1,8 +1,13 @@
 """Build a small SYNTHETIC test area (not real data) for exercising the pipeline.
 
-600 m x 600 m in UTM 10N near Vancouver: a 4x4 street grid, building blocks
-(one row of tall towers so one street is well shaded), a tree-lined street,
-a staircase shortcut, a steep hill, a raised kerb and a cobblestone street.
+600 m x 600 m: a 4x4 street grid, building blocks (one row of tall towers so one
+street is well shaded), a tree-lined street, a staircase shortcut, a steep hill,
+a raised kerb and a cobblestone street.
+
+The layout is drawn in a local frame (491000, 5458000 in UTM 10N) and can be moved
+anywhere with ``main(out, origin=(x, y), crs=...)``, e.g. onto a campus. Besides the
+rasters it writes area.osm with streets, building footprints (with heights) and trees,
+so the OpenStreetMap surface builder can be tested too.
 """
 from __future__ import annotations
 
@@ -19,6 +24,11 @@ X0, Y0, SIZE, RES = 491000.0, 5458000.0, 600.0, 2.0
 STREETS_X = [491050, 491200, 491350, 491500]
 STREETS_Y = [5458050, 5458200, 5458350, 5458500]
 HALF_ROW = 12  # building setback from street centre-line
+PLACE = {"origin": (X0, Y0), "crs": "EPSG:26910"}  # where the local frame is placed
+
+
+def shift(x, y):
+    return x - X0 + PLACE["origin"][0], y - Y0 + PLACE["origin"][1]
 
 
 def grids():
@@ -51,12 +61,12 @@ def grids():
 
 def write_tif(path, a):
     with rasterio.open(path, "w", driver="GTiff", height=a.shape[0], width=a.shape[1], count=1,
-                       dtype="float32", crs="EPSG:26910", transform=from_origin(X0, Y0 + SIZE, RES, RES)) as d:
+                       dtype="float32", crs=PLACE["crs"], transform=from_origin(*shift(X0, Y0 + SIZE), RES, RES)) as d:
         d.write(a, 1)
 
 
 def write_osm(path):
-    to_ll = Transformer.from_crs("EPSG:26910", "EPSG:4326", always_xy=True)
+    to_ll = Transformer.from_crs(PLACE["crs"], "EPSG:4326", always_xy=True)
     nodes, ways = {}, []
     nid = [1000]
 
@@ -65,7 +75,9 @@ def write_osm(path):
         if key in nodes and not tags:
             return nodes[key][0]
         nid[0] += 1
-        lon, lat = to_ll.transform(x, y)
+        if tags:  # tagged nodes (kerbs, trees, building corners) never merge with street nodes
+            key = key + (nid[0],)
+        lon, lat = to_ll.transform(*shift(x, y))
         nodes[key] = (nid[0], lon, lat, tags)
         return nid[0]
 
@@ -107,12 +119,29 @@ def write_osm(path):
     ways[:] = [(nds, t) for nds, t in ways if nds != [c0, c1]]
     ways += [([c0, k1], {"highway": "residential", "name": "Cedar St"}),
              ([k1, c1], {"highway": "residential", "name": "Cedar St"})]
+    # building footprints matching the DSM blocks, and street trees along 2nd Ave
+    for x0, x1 in zip(STREETS_X, STREETS_X[1:]):
+        for y0, y1 in zip(STREETS_Y, STREETS_Y[1:]):
+            xa, xb, ya, yb = x0 + HALF_ROW, x1 - HALF_ROW, y0 + HALF_ROW, y1 - HALF_ROW
+            parts = [(xa, xb, 12.0)]
+            if x0 == 491050:  # tall towers next to Birch St
+                parts = [(xa, 491150, 12.0), (491150, xb, 45.0)]
+                if y0 == 5458200:  # leave the staircase gap
+                    parts = [(xa, 491119, 12.0), (491131, 491150, 12.0), (491150, xb, 45.0)]
+            for pa, pb, h in parts:
+                ring = [node(pa, ya, _b=f"{pa},{ya},{h}"), node(pb, ya, _b=f"{pb},{ya},{h}"),
+                        node(pb, yb, _b=f"{pb},{yb},{h}"), node(pa, yb, _b=f"{pa},{yb},{h}")]
+                ways.append((ring + ring[:1], {"building": "yes", "height": f"{h:g}"}))
+    for x in range(491000 + 8, 491600, 16):
+        if not any(abs(x - sx) < HALF_ROW for sx in STREETS_X):
+            node(x, 5458209, natural="tree", height="10", diameter_crown="8")
     return nodes, ways, to_ll
 
 
 def osm_xml(nodes, ways):
     out = ['<?xml version="1.0" encoding="UTF-8"?>', '<osm version="0.6" generator="fixture">']
     for nid, lon, lat, tags in nodes.values():
+        tags = {k: v for k, v in tags.items() if not k.startswith("_")}
         if tags:
             out.append(f'<node id="{nid}" lat="{lat:.7f}" lon="{lon:.7f}" version="1">')
             out += [f"<tag k={quoteattr(k)} v={quoteattr(v)}/>" for k, v in tags.items()]
@@ -128,7 +157,9 @@ def osm_xml(nodes, ways):
     return "\n".join(out)
 
 
-def main(out_dir):
+def main(out_dir, origin=None, crs=None):
+    PLACE["origin"] = origin or (X0, Y0)  # reset each call: placement must not leak between callers
+    PLACE["crs"] = crs or "EPSG:26910"
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     ground, dsm, cdsm = grids()

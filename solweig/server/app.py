@@ -1,17 +1,23 @@
-"""FastAPI server: routing API + free photo/search services + static web app.
+"""FastAPI server: routing for the UBC and Western campuses + free photo/search services + web app.
 
     uvicorn server.app:app --reload
+
+Each campus is served from data/<campus>/ (built with `python -m pipeline.build_campus`).
+Campuses that haven't been built yet are listed as unavailable.
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+
+from pipeline.campuses import load_campuses
 
 from .photos import Photos
 from .router import MODE_DEFAULTS, NoRoute, Profile, Router
@@ -33,14 +39,32 @@ DATA = Path(os.environ.get("SHADE_DATA_DIR", ROOT / "data"))
 if not DATA.is_absolute():
     DATA = ROOT / DATA
 
-router = Router.from_file(DATA / "network.json")
-overlay = json.loads((DATA / "shade" / "web" / "overlay.json").read_text())
+CAMPUSES = load_campuses()
+routers: dict[str, Router] = {}
+overlays: dict[str, dict] = {}
+for _cid in CAMPUSES:
+    _net = DATA / _cid / "network.json"
+    _ov = DATA / _cid / "shade" / "web" / "overlay.json"
+    if _net.exists() and _ov.exists():
+        routers[_cid] = Router.from_file(_net)
+        overlays[_cid] = json.loads(_ov.read_text())
+
 photos = Photos(os.environ.get("MAPILLARY_TOKEN"))
 app = FastAPI(title="Shade Router")
+CAMPUS_ID = "^[a-z0-9_-]{1,40}$"
 
 
-def _in_area(lon, lat, margin=0.01):
-    w, s, e, n = router.meta["bounds"]
+def get_router(campus: str) -> Router:
+    if campus not in CAMPUSES:
+        raise HTTPException(404, f"Unknown campus '{campus}'.")
+    if campus not in routers:
+        raise HTTPException(503, f"{CAMPUSES[campus].name} hasn't been built yet. "
+                                 f"Run: python -m pipeline.build_campus --campus {campus}")
+    return routers[campus]
+
+
+def _in_area(r: Router, lon, lat, margin=0.005):
+    w, s, e, n = r.meta["bounds"]
     return w - margin <= lon <= e + margin and s - margin <= lat <= n + margin
 
 
@@ -55,6 +79,7 @@ class ProfileIn(BaseModel):
 
 
 class RouteIn(BaseModel):
+    campus: str = Field(..., pattern=CAMPUS_ID)
     origin: tuple[float, float]
     destination: tuple[float, float]
     depart: str = Field("14:00", pattern=r"^\d{1,2}:\d{2}$")
@@ -66,24 +91,47 @@ class LandmarksIn(BaseModel):
     steps: list[tuple[float, float]] = Field(default_factory=list, max_length=500)
 
 
+@app.get("/api/campuses")
+def campuses():
+    return {"campuses": [
+        {"id": c.id, "name": c.name, "center": [c.lon, c.lat], "available": c.id in routers,
+         "build_command": f"python -m pipeline.build_campus --campus {c.id}"}
+        for c in CAMPUSES.values()
+    ], "modes": MODE_DEFAULTS}
+
+
 @app.get("/api/meta")
-def meta():
+def meta(campus: str = Query(..., pattern=CAMPUS_ID)):
+    r = get_router(campus)
     return {
-        **router.meta,
-        "overlay": {**overlay, "url": "/shade/{HH}.png"},
+        **r.meta,
+        "campus": campus,
+        "name": CAMPUSES[campus].name,
+        "overlay": {**overlays[campus], "url": f"/shade/{campus}/{{HH}}.png"},
         "streetview": photos.streetview,
         "modes": MODE_DEFAULTS,
     }
 
 
+@app.get("/shade/{campus}/{hour}.png")
+def shade_png(campus: str, hour: str):
+    if campus not in overlays or not re.fullmatch(r"\d{2}", hour):
+        raise HTTPException(404)
+    f = DATA / campus / "shade" / "web" / f"{hour}.png"
+    if not f.exists():
+        raise HTTPException(404)
+    return FileResponse(f, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
+
+
 @app.post("/api/route")
 def route(req: RouteIn):
+    r = get_router(req.campus)
     for p in (req.origin, req.destination):
-        if not _in_area(*p):
-            raise HTTPException(422, "Point is outside the modelled shade area.")
+        if not _in_area(r, *p):
+            raise HTTPException(422, f"That point is outside the {CAMPUSES[req.campus].name} shade model area.")
     h, m = map(int, req.depart.split(":"))
     try:
-        return router.route(req.origin, req.destination, h + m / 60, Profile(**req.profile.model_dump()))
+        return r.route(req.origin, req.destination, h + m / 60, Profile(**req.profile.model_dump()))
     except NoRoute as e:
         return JSONResponse(status_code=422, content={"detail": str(e), "blocked_by": e.blocked_by})
 
@@ -98,8 +146,8 @@ async def landmarks(req: LandmarksIn):
 
 
 @app.get("/api/streetview")
-async def streetview(lat: float, lon: float, heading: float = Query(0, ge=-360, le=720)):
-    if not _in_area(lon, lat):
+async def streetview(campus: str, lat: float, lon: float, heading: float = Query(0, ge=-360, le=720)):
+    if not _in_area(get_router(campus), lon, lat):
         raise HTTPException(422)
     res = await photos.street_photo(lat, lon, heading)
     if res is None:
@@ -108,12 +156,12 @@ async def streetview(lat: float, lon: float, heading: float = Query(0, ge=-360, 
 
 
 @app.get("/api/geocode")
-async def geocode(q: str = Query(..., min_length=2, max_length=200)):
+async def geocode(campus: str, q: str = Query(..., min_length=2, max_length=200)):
+    r = get_router(campus)
     try:
-        return {"results": await photos.geocode(q, router.meta["bounds"])}
+        return {"results": await photos.geocode(q, r.meta["bounds"])}
     except Exception:
         return {"results": []}
 
 
-app.mount("/shade", StaticFiles(directory=DATA / "shade" / "web"), name="shade")
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")

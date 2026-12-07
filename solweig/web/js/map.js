@@ -64,11 +64,10 @@ export class ShadeMap {
       center: meta.center,
       zoom: 15.5,
       maxPitch: 80,
-      attributionControl: { compact: true },
+      attributionControl: { compact: false },
       dragRotate: true,
       touchPitch: true,
     });
-    this.map.addControl(new maplibregl.NavigationControl({ visualizePitch: true, showCompass: true }), 'top-right');
     this.map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
     // 'style.load' (not 'load'): 'load' waits for basemap tiles, so one failing tile
     // server would otherwise keep the whole app from starting.
@@ -84,14 +83,9 @@ export class ShadeMap {
 
   _init() {
     const m = this.map;
-    const ov = this.meta.overlay;
-    const firstHour = String(ov.hours[0]).padStart(2, '0');
-    m.addSource('shade', { type: 'image', url: ov.url.replace('{HH}', firstHour), coordinates: ov.coordinates });
-    m.addLayer({ id: 'shade', type: 'raster', source: 'shade', paint: { 'raster-opacity': 0.8, 'raster-fade-duration': 0, 'raster-resampling': 'nearest' } });
-
+    this._addShade(this.meta.overlay);
     // Model extent outline so users know where shade data exists
-    const c = ov.coordinates;
-    m.addSource('extent', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[...c, c[0]]] } } });
+    m.addSource('extent', { type: 'geojson', data: this._extent(this.meta.overlay) });
     m.addLayer({ id: 'extent', type: 'line', source: 'extent', paint: { 'line-color': '#334', 'line-width': 1.5, 'line-dasharray': [3, 2], 'line-opacity': 0.6 } });
 
     m.addLayer({
@@ -127,13 +121,17 @@ export class ShadeMap {
       m.on('mouseenter', l, () => { m.getCanvas().style.cursor = 'pointer'; });
       m.on('mouseleave', l, () => { m.getCanvas().style.cursor = ''; });
     }
-    this.startMarker = this._pin('#16a34a', 'Start', 'start');
-    this.endMarker = this._pin('#dc2626', 'Destination', 'end');
+    this.startMarker = this._pin('A', 'start', 'Start');
+    this.endMarker = this._pin('B', 'end', 'Destination');
   }
 
-  _pin(color, label, which) {
-    const mk = new maplibregl.Marker({ color, draggable: true });
-    mk.getElement().setAttribute('aria-label', `${label} marker (draggable)`);
+  // Lettered markers (A = start, B = destination) instead of pin icons
+  _pin(letter, which, label) {
+    const el = document.createElement('div');
+    el.className = `pt-marker pt-${which}`;
+    el.textContent = letter;
+    el.setAttribute('aria-label', `${label} marker, draggable`);
+    const mk = new maplibregl.Marker({ element: el, draggable: true });
     mk.on('dragend', () => { const p = mk.getLngLat(); this.handlers.onPinDrag?.(which, [p.lng, p.lat]); });
     return mk;
   }
@@ -142,6 +140,37 @@ export class ShadeMap {
     const mk = which === 'start' ? this.startMarker : this.endMarker;
     if (!lngLat) { mk.remove(); return; }
     mk.setLngLat(lngLat).addTo(this.map);
+  }
+
+  // ---------- campus switching
+  _extent(ov) {
+    if (!ov) return { type: 'FeatureCollection', features: [] };
+    const c = ov.coordinates;
+    return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[...c, c[0]]] } };
+  }
+
+  // The shade image layer is (re)created per campus; a campus without data simply has none.
+  _addShade(ov) {
+    const m = this.map;
+    if (m.getLayer('shade')) m.removeLayer('shade');
+    if (m.getSource('shade')) m.removeSource('shade');
+    this._hour = null;
+    if (!ov) return;
+    this._hour = ov.hours[0];
+    m.addSource('shade', { type: 'image', url: ov.url.replace('{HH}', String(ov.hours[0]).padStart(2, '0')), coordinates: ov.coordinates });
+    const before = m.getLayer('extent') ? 'extent' : undefined;
+    m.addLayer({ id: 'shade', type: 'raster', source: 'shade', paint: { 'raster-opacity': this._opacity ?? 0.8, 'raster-fade-duration': 0, 'raster-resampling': 'nearest' },
+      layout: { visibility: this._shadeVisible === false ? 'none' : 'visible' } }, before);
+  }
+
+  setCampus(meta) {
+    this.meta = meta;
+    this._addShade(meta.overlay);
+    this.map.getSource('extent')?.setData(this._extent(meta.overlay));
+    this.clearRoutes();
+    this.showLandmarks([], () => {});
+    this.setPoint('start', null); this.setPoint('end', null);
+    this.map.jumpTo({ center: meta.center, zoom: 15, bearing: this.is3D ? this.map.getBearing() : 0 });
   }
 
   // ---------- views
@@ -164,6 +193,9 @@ export class ShadeMap {
   camera(action) {
     const m = this.map;
     const d = REDUCED_MOTION ? 0 : 500;
+    if (action === 'zoomin') m.easeTo({ zoom: m.getZoom() + 1, duration: d });
+    if (action === 'zoomout') m.easeTo({ zoom: m.getZoom() - 1, duration: d });
+    if (action === 'north') m.easeTo({ bearing: 0, duration: d });
     if (action === 'rotl') m.easeTo({ bearing: m.getBearing() - 45, duration: d });
     if (action === 'rotr') m.easeTo({ bearing: m.getBearing() + 45, duration: d });
     if (action === 'tiltup') m.easeTo({ pitch: Math.min(80, m.getPitch() + 15), duration: d });
@@ -198,6 +230,7 @@ export class ShadeMap {
   // ---------- shade overlay
   setShadeHour(hour) {
     const ov = this.meta.overlay;
+    if (!ov) return null;
     const nearest = ov.hours.reduce((a, b) => (Math.abs(b - hour) < Math.abs(a - hour) ? b : a));
     if (nearest === this._hour) return nearest;
     this._hour = nearest;
@@ -205,8 +238,15 @@ export class ShadeMap {
     return nearest;
   }
 
-  setShadeVisible(on) { this.map.setLayoutProperty('shade', 'visibility', on ? 'visible' : 'none'); }
-  setShadeOpacity(v) { this.map.setPaintProperty('shade', 'raster-opacity', v); }
+  setShadeVisible(on) {
+    this._shadeVisible = on;
+    if (this.map.getLayer('shade')) this.map.setLayoutProperty('shade', 'visibility', on ? 'visible' : 'none');
+  }
+
+  setShadeOpacity(v) {
+    this._opacity = v;
+    if (this.map.getLayer('shade')) this.map.setPaintProperty('shade', 'raster-opacity', v);
+  }
 
   // ---------- routes
   showRoutes(routes, selectedId, fit = true) {

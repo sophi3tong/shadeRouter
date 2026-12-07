@@ -1,10 +1,7 @@
 // Directions list + spoken directions (Web Speech API) + optional GPS-triggered announcements.
 
-const ICONS = {
-  depart: '⬆', arrive: '⚑', continue: '⬆', stairs: '🪜', crossing: '🚸',
-  left: '⬅', right: '➡', 'slight left': '↖', 'slight right': '↗', 'sharp left': '↙', 'sharp right': '↘', 'u-turn': '↩',
-};
-const NOTE_ICON = { shade: '☂', slope: '⛰', surface: '▦', kerb: '⚠', access: '✋', landmark: '📷' };
+// Text-only: no icons. Each note gets a short word label instead.
+const NOTE_LABEL = { shade: 'Shade', slope: 'Slope', surface: 'Surface', kerb: 'Curb', access: 'Access', landmark: 'Landmark' };
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -22,8 +19,8 @@ function distM(a, b) {
 }
 
 export class Directions {
-  constructor({ list, play, prev, next, rate, voice, gps, onFocus, onStatus, onPosition, streetview }) {
-    Object.assign(this, { list, play, rate, voiceSel: voice, gps, onFocus, onStatus, onPosition, streetview });
+  constructor({ list, play, prev, next, rate, voice, gps, onFocus, onStatus, onPosition, streetview, campus }) {
+    Object.assign(this, { list, play, rate, voiceSel: voice, gps, onFocus, onStatus, onPosition, streetview, campus });
     this.steps = [];
     this.landmarksByStep = {};
     this.current = -1;
@@ -35,7 +32,7 @@ export class Directions {
     gps.addEventListener('change', () => (gps.checked ? this.startGps() : this.stopGps()));
     if (!this.synth) {
       play.disabled = true;
-      play.textContent = 'Speech not supported';
+      play.textContent = 'Speech not available in this browser';
     } else {
       const loadVoices = () => {
         const voices = this.synth.getVoices().filter((v) => v.lang.startsWith(document.documentElement.lang || 'en'));
@@ -70,18 +67,17 @@ export class Directions {
       const li = document.createElement('li');
       li.className = 'step' + (i === this.current ? ' active' : '');
       li.dataset.index = i;
-      const icon = ICONS[s.type === 'turn' ? s.modifier : s.type] || ICONS[s.modifier] || '•';
       const lms = this.landmarksByStep[i] || [];
       const notes = [
-        ...s.notes.map((n) => `<li class="note note-${n.kind}"><span aria-hidden="true">${NOTE_ICON[n.kind] || '•'}</span> ${esc(n.text)}</li>`),
-        ...lms.map((lm) => `<li class="note note-landmark"><img src="${esc(lm.photo.url)}" alt="" loading="lazy"> Look for <strong>${esc(lm.name)}</strong></li>`),
+        ...s.notes.map((n) => `<li class="note note-${n.kind}"><span class="note-label">${NOTE_LABEL[n.kind] || 'Note'}:</span> ${esc(n.text)}</li>`),
+        ...lms.map((lm) => `<li class="note note-landmark"><img src="${esc(lm.photo.url)}" alt="" loading="lazy"> <span><span class="note-label">Landmark:</span> look for <strong>${esc(lm.name)}</strong></span></li>`),
       ].join('');
       const sv = this.streetview && s.type !== 'arrive'
-        ? `<img class="sv" loading="lazy" alt="Street-level photo (Mapillary) looking the way you should go" src="/api/streetview?lat=${s.location[1]}&lon=${s.location[0]}&heading=${s.bearing_after}" onerror="this.remove()">`
+        ? `<img class="sv" loading="lazy" alt="Street-level photo (Mapillary) looking the way you should go" src="/api/streetview?campus=${encodeURIComponent(this.campus())}&lat=${s.location[1]}&lon=${s.location[0]}&heading=${s.bearing_after}" onerror="this.remove()">`
         : '';
       li.innerHTML = `
         <button class="step-btn" aria-current="${i === this.current ? 'step' : 'false'}">
-          <span class="step-icon" aria-hidden="true">${icon}</span>
+          <span class="step-num" aria-hidden="true">${i + 1}</span>
           <span class="step-body">
             <span class="step-text">${esc(s.text)}</span>
             ${s.distance_m ? `<span class="step-meta">${fmtDist(s.distance_m)} · ${fmtDur(s.duration_s)}</span>` : ''}
@@ -127,7 +123,7 @@ export class Directions {
   readAll() {
     if (!this.steps.length) return;
     this.reading = true;
-    this.play.textContent = '⏸ Pause';
+    this.play.textContent = 'Pause';
     const start = this.current < 0 || this.current >= this.steps.length - 1 ? 0 : this.current;
     const step = (i) => {
       if (!this.reading || i >= this.steps.length) { this.stop(); return; }
@@ -140,7 +136,7 @@ export class Directions {
   stop() {
     this.reading = false;
     this.synth?.cancel();
-    this.play.textContent = '▶ Read aloud';
+    this.play.textContent = 'Read aloud';
   }
 
   // Speak the next instruction when the walker gets within 25 m of it.

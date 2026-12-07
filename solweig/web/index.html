@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Shade Router — shaded, accessible walking routes</title>
+  <title>Shade Router: UBC and Western</title>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
   <link rel="stylesheet" href="css/app.css">
   <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
@@ -13,36 +13,34 @@
 
 <aside id="panel" aria-label="Route planner">
   <header class="brand">
-    <span class="logo" aria-hidden="true">☂</span>
-    <div>
-      <h1>Shade Router</h1>
-      <p class="sub">Shade from SOLWEIG · <span id="model-date">…</span></p>
-    </div>
+    <h1>Shade Router</h1>
+    <p class="sub">Shaded, accessible walking routes · shade modelled with SOLWEIG for <span id="model-date">…</span></p>
   </header>
 
+  <div class="campus-switch" role="radiogroup" aria-label="Campus" id="campus-switch"></div>
+  <p id="campus-missing" class="notice" hidden></p>
+
   <section class="card trip" aria-label="Trip">
+    <label class="field-label" for="from">Start</label>
     <div class="pt-row">
-      <span class="dot start" aria-hidden="true"></span>
-      <label class="sr-only" for="from">Start</label>
-      <input id="from" type="search" placeholder="Choose start, or click the map" autocomplete="off">
-      <button class="icon-btn" id="pick-from" title="Pick start on map" aria-label="Pick start on map">⌖</button>
+      <input id="from" type="search" placeholder="Building, address, or click the map" autocomplete="off">
+      <button class="text-btn" id="pick-from">Pick on map</button>
     </div>
+    <label class="field-label" for="to">Destination</label>
     <div class="pt-row">
-      <span class="dot end" aria-hidden="true"></span>
-      <label class="sr-only" for="to">Destination</label>
-      <input id="to" type="search" placeholder="Choose destination" autocomplete="off">
-      <button class="icon-btn" id="pick-to" title="Pick destination on map" aria-label="Pick destination on map">⌖</button>
+      <input id="to" type="search" placeholder="Building, address, or click the map" autocomplete="off">
+      <button class="text-btn" id="pick-to">Pick on map</button>
     </div>
     <ul id="geo-results" class="geo-results" role="listbox" hidden></ul>
     <div class="trip-actions">
-      <button id="swap" class="ghost" aria-label="Swap start and destination">⇅ Swap</button>
-      <button id="locate" class="ghost">◎ Use my location</button>
+      <button id="swap" class="ghost">Swap start and destination</button>
+      <button id="locate" class="ghost">Use my location</button>
     </div>
     <div class="depart">
       <label for="depart">Leave at <strong id="depart-label">2:00 PM</strong></label>
       <div class="depart-row">
         <input id="depart" type="range" min="7" max="20" step="0.25" value="14" aria-describedby="depart-help">
-        <button id="play-day" class="icon-btn" aria-label="Animate shade through the day" title="Animate shade through the day">▶</button>
+        <button id="play-day" class="text-btn" aria-pressed="false">Play day</button>
       </div>
       <small id="depart-help">The shade map updates as you move the slider.</small>
     </div>
@@ -51,10 +49,10 @@
   <section class="card" aria-labelledby="mode-h">
     <h2 id="mode-h">How are you getting around?</h2>
     <div class="pills" role="radiogroup" aria-labelledby="mode-h">
-      <button role="radio" data-mode="walk" aria-checked="true"><span aria-hidden="true">🚶</span> Walk</button>
-      <button role="radio" data-mode="wheelchair" aria-checked="false"><span aria-hidden="true">♿</span> Wheelchair</button>
-      <button role="radio" data-mode="mobility_aid" aria-checked="false"><span aria-hidden="true">🦯</span> Cane / walker</button>
-      <button role="radio" data-mode="stroller" aria-checked="false"><span aria-hidden="true">👶</span> Stroller</button>
+      <button role="radio" data-mode="walk" aria-checked="true">Walking</button>
+      <button role="radio" data-mode="wheelchair" aria-checked="false">Wheelchair</button>
+      <button role="radio" data-mode="mobility_aid" aria-checked="false">Cane or walker</button>
+      <button role="radio" data-mode="stroller" aria-checked="false">Stroller</button>
     </div>
   </section>
 
@@ -64,16 +62,14 @@
     <input id="extra" type="range" min="0" max="60" step="5" value="20">
     <div class="scale"><span>Fastest</span><span>Shadiest</span></div>
 
-    <details id="access" open>
-      <summary><h2>Accessibility</h2></summary>
-      <label for="grade" class="slider-label">Steepest slope allowed: <strong id="grade-label">no limit</strong></label>
-      <input id="grade" type="range" min="2" max="16" step="0.5" value="16" aria-describedby="grade-help">
-      <small id="grade-help">ADA ramps: max 8.33% (1:12). Sidewalks: ideally under 5%.</small>
-      <label class="check"><input type="checkbox" id="avoid-stairs"> Avoid stairs</label>
-      <label class="check"><input type="checkbox" id="avoid-kerbs"> Avoid raised kerbs (no curb cut)</label>
-      <label class="check"><input type="checkbox" id="avoid-rough"> Avoid cobblestones, gravel &amp; rough surfaces</label>
-      <label class="check"><input type="checkbox" id="min-width"> Paths at least 0.9 m wide</label>
-    </details>
+    <h2 class="sub-h">Accessibility</h2>
+    <label for="grade" class="slider-label">Steepest slope allowed: <strong id="grade-label">no limit</strong></label>
+    <input id="grade" type="range" min="2" max="16" step="0.5" value="16" aria-describedby="grade-help">
+    <small id="grade-help">Accessible ramps: at most 8.33% (1:12). Sidewalks: ideally under 5%.</small>
+    <label class="check"><input type="checkbox" id="avoid-stairs"> Avoid stairs</label>
+    <label class="check"><input type="checkbox" id="avoid-kerbs"> Avoid raised curbs (no curb cut)</label>
+    <label class="check"><input type="checkbox" id="avoid-rough"> Avoid cobblestones, gravel and rough surfaces</label>
+    <label class="check"><input type="checkbox" id="min-width"> Paths at least 0.9 m wide</label>
   </section>
 
   <nav class="tabs" role="tablist" aria-label="Results">
@@ -86,7 +82,7 @@
     <p class="empty" id="routes-empty">Set a start and destination to see shaded routes.</p>
     <div id="route-cards"></div>
     <figure id="profile" hidden>
-      <figcaption>Elevation &amp; shade along the route</figcaption>
+      <figcaption>Elevation and shade along the route</figcaption>
       <svg id="profile-svg" role="img" aria-labelledby="profile-desc" preserveAspectRatio="none"></svg>
       <p id="profile-desc" class="small"></p>
     </figure>
@@ -94,13 +90,13 @@
 
   <section id="pane-directions" role="tabpanel" aria-labelledby="tab-directions" class="pane" hidden>
     <div class="audio" role="group" aria-label="Spoken directions">
-      <button id="speak-prev" class="icon-btn" aria-label="Previous step">⏮</button>
-      <button id="speak-play" class="primary">▶ Read aloud</button>
-      <button id="speak-next" class="icon-btn" aria-label="Next step">⏭</button>
+      <button id="speak-prev" class="text-btn">Previous</button>
+      <button id="speak-play" class="primary">Read aloud</button>
+      <button id="speak-next" class="text-btn">Next</button>
       <label class="sr-only" for="speak-rate">Speech rate</label>
       <select id="speak-rate" title="Speech rate">
-        <option value="0.8">0.8×</option><option value="1" selected>1×</option>
-        <option value="1.2">1.2×</option><option value="1.5">1.5×</option>
+        <option value="0.8">0.8x</option><option value="1" selected>1x</option>
+        <option value="1.2">1.2x</option><option value="1.5">1.5x</option>
       </select>
     </div>
     <div class="audio-opts">
@@ -117,21 +113,24 @@
   </section>
 </aside>
 
-<main id="map" aria-label="Map. Drag to pan; right-click-drag or Ctrl-drag to rotate and tilt."></main>
+<main id="map" aria-label="Map. Drag to pan; right-click and drag, or Ctrl and drag, to rotate and tilt."></main>
 
 <div id="view-switch" class="view-switch" role="group" aria-label="Map type">
-  <button data-base="map" aria-pressed="true"><span class="thumb thumb-map" aria-hidden="true"></span>Map</button>
-  <button data-base="satellite" aria-pressed="false"><span class="thumb thumb-sat" aria-hidden="true"></span>Satellite</button>
-  <button id="toggle-3d" aria-pressed="false"><span class="thumb thumb-3d" aria-hidden="true">3D</span>3D</button>
+  <button data-base="map" aria-pressed="true">Map</button>
+  <button data-base="satellite" aria-pressed="false">Satellite</button>
+  <button id="toggle-3d" aria-pressed="false">3D</button>
 </div>
 
 <div id="camera" class="camera" role="group" aria-label="Camera">
-  <button data-cam="rotl" aria-label="Rotate left" title="Rotate left">⟲</button>
-  <button data-cam="rotr" aria-label="Rotate right" title="Rotate right">⟳</button>
-  <button data-cam="tiltup" aria-label="Tilt up" title="Tilt more">⤒</button>
-  <button data-cam="tiltdn" aria-label="Tilt down" title="Tilt less">⤓</button>
-  <button data-cam="orbit" aria-label="Orbit around route" title="Orbit around the route" aria-pressed="false">◎</button>
-  <button data-cam="fit" aria-label="Show whole route" title="Show whole route">⤢</button>
+  <button data-cam="zoomin">Zoom in</button>
+  <button data-cam="zoomout">Zoom out</button>
+  <button data-cam="rotl">Rotate left</button>
+  <button data-cam="rotr">Rotate right</button>
+  <button data-cam="tiltup">Tilt more</button>
+  <button data-cam="tiltdn">Tilt less</button>
+  <button data-cam="north">Face north</button>
+  <button data-cam="orbit" aria-pressed="false">Orbit route</button>
+  <button data-cam="fit">Show route</button>
 </div>
 
 <div id="shade-ctl" class="shade-ctl">
@@ -144,11 +143,11 @@
     <span><i style="background:#ffbe3c"></i>Sun</span>
   </div>
   <div class="legend route-legend" aria-label="Route colours">
-    <span class="grad"></span><span>shaded → sunny route</span>
+    <span class="grad"></span><span>Route: shaded to sunny</span>
   </div>
 </div>
 
-<div id="hint" class="hint" role="note">Right-click + drag (or Ctrl + drag) to rotate &amp; tilt · two fingers on touch screens</div>
+<div id="hint" class="hint" role="note">Right-click and drag (or Ctrl and drag) to rotate and tilt. Two fingers on touch screens.</div>
 <div id="toast" class="toast" role="alert" hidden></div>
 <div id="sr-status" class="sr-only" aria-live="polite"></div>
 

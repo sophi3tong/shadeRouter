@@ -22,12 +22,64 @@ function toast(msg, ms = 6000) {
 function announce(msg) { $('sr-status').textContent = msg; }
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
-// ------------------------------------------------------------------ boot
-const meta = await (await fetch('/api/meta')).json();
-$('model-date').textContent = new Date(`${meta.date}T12:00`).toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' });
+// ------------------------------------------------------------------ boot: campuses
+const { campuses, modes } = await (await fetch('/api/campuses')).json();
+const bootHash = new URLSearchParams(location.hash.slice(1));
+let campus = (campuses.find((c) => c.id === bootHash.get('c') && c.available)
+  || campuses.find((c) => c.available) || campuses[0]).id;
+async function loadMeta(id) {
+  const r = await fetch(`/api/meta?campus=${encodeURIComponent(id)}`);
+  return r.ok ? r.json() : null;
+}
+// A campus that hasn't been built yet still gets a map (centred on it) so the toggle works.
+const placeholderMeta = (c) => ({ campus: c.id, name: c.name, center: c.center, overlay: null, hours: [7, 20], date: null });
+let meta = (await loadMeta(campus)) || placeholderMeta(campuses.find((c) => c.id === campus));
 const dep = $('depart');
-dep.min = meta.hours[0]; dep.max = meta.hours[meta.hours.length - 1];
 
+function applyMeta() {
+  $('model-date').textContent = meta.date
+    ? new Date(`${meta.date}T12:00`).toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' })
+    : '(not built yet)';
+  dep.min = meta.hours[0]; dep.max = meta.hours[meta.hours.length - 1];
+  state.depart = Math.min(+dep.max, Math.max(+dep.min, state.depart));
+  document.title = `Shade Router: ${meta.name}`;
+}
+
+function renderCampusSwitch() {
+  const box = $('campus-switch');
+  box.innerHTML = campuses.map((c) => `<button role="radio" data-campus="${esc(c.id)}" aria-checked="${c.id === campus}">
+      ${esc(c.name)}${c.available ? '' : '<span class="nb"> (not built yet)</span>'}</button>`).join('');
+  box.querySelectorAll('[data-campus]').forEach((b) => b.addEventListener('click', () => switchCampus(b.dataset.campus)));
+  const cur = campuses.find((c) => c.id === campus);
+  $('campus-missing').hidden = cur.available;
+  if (!cur.available) {
+    $('campus-missing').innerHTML = `${esc(cur.name)} hasn't been built yet. In the <code>solweig</code> folder, run:<br><code>${esc(cur.build_command)}</code><br>then restart the server.`;
+  }
+}
+
+async function switchCampus(id) {
+  if (id === campus) return;
+  const c = campuses.find((x) => x.id === id);
+  campus = id;
+  meta = (c.available && await loadMeta(id)) || placeholderMeta(c);
+  Object.assign(state, { origin: null, dest: null, routes: [], selected: null, landmarks: [], pick: null });
+  $('from').value = ''; $('to').value = ''; $('geo-results').hidden = true;
+  applyMeta();
+  smap.setCampus(meta);
+  renderCampusSwitch();
+  renderCards();
+  directions.setRoute([]);
+  $('profile').hidden = true;
+  $('landmark-cards').innerHTML = '';
+  $('landmarks-empty').hidden = false;
+  $('landmarks-empty').textContent = 'Landmarks along your route will appear here.';
+  syncControls();
+  saveHash();
+  announce(`Switched to ${meta.name}.`);
+}
+
+applyMeta();
+renderCampusSwitch();
 const smap = new ShadeMap('map', meta, {
   onMapClick: (ll) => {
     let target = state.pick;
@@ -44,7 +96,8 @@ const smap = new ShadeMap('map', meta, {
 
 const directions = new Directions({
   list: $('steps'), play: $('speak-play'), prev: $('speak-prev'), next: $('speak-next'),
-  rate: $('speak-rate'), voice: $('voice'), gps: $('gps-follow'), streetview: meta.streetview,
+  rate: $('speak-rate'), voice: $('voice'), gps: $('gps-follow'), streetview: !!meta.streetview,
+  campus: () => campus,
   onFocus: (step) => smap.focusStep(step), onStatus: announce,
   onPosition: (ll) => smap.setUserLocation(ll),
 });
@@ -60,10 +113,10 @@ function setPoint(which, ll, label) {
 async function geocode(input, which) {
   const q = input.value.trim();
   if (q.length < 2) return;
-  const res = await (await fetch(`/api/geocode?q=${encodeURIComponent(q)}`)).json();
+  const res = await (await fetch(`/api/geocode?campus=${encodeURIComponent(campus)}&q=${encodeURIComponent(q)}`)).json();
   const ul = $('geo-results');
   ul.innerHTML = '';
-  if (!res.results.length) { toast('No matching places inside the modelled area.'); ul.hidden = true; return; }
+  if (!res.results?.length) { toast(`No matching places inside the ${meta.name} area.`); ul.hidden = true; return; }
   for (const r of res.results) {
     const li = document.createElement('li');
     li.innerHTML = `<button role="option">${esc(r.label)}</button>`;
@@ -92,7 +145,7 @@ $('locate').addEventListener('click', () => {
 
 // ------------------------------------------------------------------ filters
 function applyModeDefaults(mode) {
-  const d = meta.modes[mode];
+  const d = modes[mode];
   state.mode = mode;
   state.grade = d.max_grade_pct; state.avoidStairs = d.avoid_stairs; state.avoidKerbs = d.avoid_raised_kerbs;
   state.avoidRough = d.avoid_rough; state.minWidth = d.min_width_m > 0;
@@ -108,7 +161,7 @@ function syncControls() {
   $('avoid-rough').checked = state.avoidRough; $('min-width').checked = state.minWidth;
   dep.value = state.depart; $('depart-label').textContent = fmtClock(state.depart);
   const hr = smap.setShadeHour(state.depart);
-  $('shade-hour').textContent = `· ${fmtClock(hr)}`;
+  $('shade-hour').textContent = hr == null ? '' : `at ${fmtClock(hr)}`;
 }
 document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { applyModeDefaults(b.dataset.mode); changed(); }));
 document.querySelector('.pills').addEventListener('keydown', (e) => {
@@ -129,8 +182,11 @@ dep.addEventListener('input', (e) => { state.depart = +e.target.value; syncContr
 
 let playTimer = null;
 $('play-day').addEventListener('click', () => {
-  if (playTimer) { clearInterval(playTimer); playTimer = null; $('play-day').textContent = '▶'; changed(); return; }
-  $('play-day').textContent = '⏸';
+  if (playTimer) {
+    clearInterval(playTimer); playTimer = null;
+    $('play-day').textContent = 'Play day'; $('play-day').setAttribute('aria-pressed', 'false'); changed(); return;
+  }
+  $('play-day').textContent = 'Pause'; $('play-day').setAttribute('aria-pressed', 'true');
   playTimer = setInterval(() => {
     state.depart = state.depart + 0.25 > +dep.max ? +dep.min : state.depart + 0.25;
     syncControls();
@@ -175,11 +231,11 @@ document.querySelector('.tabs').addEventListener('keydown', (e) => {
 // ------------------------------------------------------------------ routing
 let reqId = 0;
 async function requestRoute() {
-  if (!state.origin || !state.dest) return;
+  if (!state.origin || !state.dest || !meta.overlay) return;
   const my = ++reqId;
   document.body.classList.add('loading');
   const body = {
-    origin: state.origin, destination: state.dest,
+    campus, origin: state.origin, destination: state.dest,
     depart: `${Math.floor(state.depart)}:${String(Math.round((state.depart % 1) * 60)).padStart(2, '0')}`,
     profile: {
       mode: state.mode, max_extra_pct: state.extra, max_grade_pct: state.grade,
@@ -223,17 +279,18 @@ function selectRoute(id, fit = false) {
 
 function chips(s) {
   const out = [];
-  out.push(`<span class="chip shade">☂ ${s.shade_pct == null ? '—' : `${Math.round(s.shade_pct)}%`} shade</span>`);
-  out.push(`<span class="chip sun">☀ ${fmtDur(s.sun_exposure_s)} in sun</span>`);
-  out.push(`<span class="chip">⛰ +${Math.round(s.elevation_gain_m)} m / −${Math.round(s.elevation_loss_m)} m</span>`);
+  const chip = (text, cls = '') => out.push(`<span class="chip ${cls}">${text}</span>`);
+  chip(`${s.shade_pct == null ? 'Unknown' : `${Math.round(s.shade_pct)}%`} shade`, 'shade');
+  chip(`${fmtDur(s.sun_exposure_s)} in sun`, 'sun');
+  chip(`Climb ${Math.round(s.elevation_gain_m)} m, descend ${Math.round(s.elevation_loss_m)} m`);
   const maxG = Math.max(s.max_uphill_pct, s.max_downhill_pct);
-  out.push(`<span class="chip ${maxG > 8.33 ? 'warn' : maxG > 5 ? 'caution' : ''}">∠ max ${maxG.toFixed(1)}%</span>`);
-  if (s.stairs) out.push(`<span class="chip warn">🪜 ${s.stairs} stair${s.stairs > 1 ? 's' : ''}${s.steps_total ? ` (${s.steps_total} steps)` : ''}</span>`);
-  else out.push('<span class="chip ok">✓ step-free</span>');
-  if (s.raised_kerbs) out.push(`<span class="chip warn">⚠ ${s.raised_kerbs} raised kerb${s.raised_kerbs > 1 ? 's' : ''}</span>`);
-  if (s.unknown_kerbs) out.push(`<span class="chip caution">? ${s.unknown_kerbs} unmapped kerb${s.unknown_kerbs > 1 ? 's' : ''}</span>`);
-  if (s.rough_surface_m) out.push(`<span class="chip caution">▦ ${fmtDist(s.rough_surface_m)} rough</span>`);
-  if (s.steep_m) out.push(`<span class="chip caution">${fmtDist(s.steep_m)} over 5%</span>`);
+  chip(`Steepest ${maxG.toFixed(1)}%`, maxG > 8.33 ? 'warn' : maxG > 5 ? 'caution' : '');
+  if (s.stairs) chip(`${s.stairs} staircase${s.stairs > 1 ? 's' : ''}${s.steps_total ? ` (${s.steps_total} steps)` : ''}`, 'warn');
+  else chip('Step-free', 'ok');
+  if (s.raised_kerbs) chip(`${s.raised_kerbs} raised curb${s.raised_kerbs > 1 ? 's' : ''}`, 'warn');
+  if (s.unknown_kerbs) chip(`${s.unknown_kerbs} unmapped curb${s.unknown_kerbs > 1 ? 's' : ''}`, 'caution');
+  if (s.rough_surface_m) chip(`${fmtDist(s.rough_surface_m)} rough surface`, 'caution');
+  if (s.steep_m) chip(`${fmtDist(s.steep_m)} steeper than 5%`, 'caution');
   return out.join('');
 }
 
@@ -306,6 +363,7 @@ function saveHash() {
   const p = new URLSearchParams();
   if (state.origin) p.set('o', state.origin.map((v) => v.toFixed(6)).join(','));
   if (state.dest) p.set('d', state.dest.map((v) => v.toFixed(6)).join(','));
+  p.set('c', campus);
   p.set('t', state.depart); p.set('m', state.mode); p.set('x', state.extra);
   if (state.grade != null) p.set('g', state.grade);
   p.set('f', [state.avoidStairs, state.avoidKerbs, state.avoidRough, state.minWidth].map(Number).join(''));
@@ -314,7 +372,7 @@ function saveHash() {
 }
 function loadHash() {
   const p = new URLSearchParams(location.hash.slice(1));
-  if (p.get('m') && meta.modes[p.get('m')]) applyModeDefaults(p.get('m'));
+  if (p.get('m') && modes[p.get('m')]) applyModeDefaults(p.get('m'));
   if (p.has('t')) state.depart = Math.min(+dep.max, Math.max(+dep.min, +p.get('t')));
   if (p.has('x')) state.extra = +p.get('x');
   if (p.has('g')) state.grade = +p.get('g');
@@ -322,7 +380,9 @@ function loadHash() {
   syncControls();
   if (p.get('v') === 'satellite') document.querySelector('[data-base="satellite"]').click();
   if (p.get('3d') === '1') $('toggle-3d').click();
-  const ll = (k) => (p.get(k) ? p.get(k).split(',').map(Number) : null);
+  // shared start/end points only make sense on the campus the link was made for
+  const sameCampus = !p.get('c') || p.get('c') === campus;
+  const ll = (k) => (sameCampus && p.get(k) ? p.get(k).split(',').map(Number) : null);
   if (ll('o')) { state.origin = ll('o'); smap.setPoint('start', state.origin); $('from').value = 'Shared start'; }
   if (ll('d')) { state.dest = ll('d'); smap.setPoint('end', state.dest); $('to').value = 'Shared destination'; }
   requestRoute();

@@ -1,0 +1,25 @@
+# Campuses for SOLWEIG shade routing.
+# Build one with:  python -m pipeline.build_campus --campus ubc
+#
+# center: [lat, lon]; half_size_m: half the side of the square study area.
+# timezone sets the UTC offset for the chosen date automatically (daylight time included).
+# Optional per campus, paths to LiDAR-derived rasters (see README "Better data"):
+#   dem:  bare-ground DEM -> accurate slopes; buildings and trees still come from OpenStreetMap
+#   dsm + cdsm (+ dem): full LiDAR surfaces, as in Lab 4; used as-is instead of OpenStreetMap
+
+default_date: "2025-07-15"   # summer: leaf-on trees, long days
+hours: "6-21"
+resolution_m: 2              # 1 m is sharper but ~4x slower in SOLWEIG
+
+campuses:
+  ubc:
+    name: "UBC Vancouver"
+    center: [49.2625, -123.2500]
+    half_size_m: 1500
+    timezone: "America/Vancouver"
+
+  western:
+    name: "Western University (London, ON)"
+    center: [43.0090, -81.2737]
+    half_size_m: 1200
+    timezone: "America/Toronto"

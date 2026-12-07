@@ -9,6 +9,7 @@ pyproj>=3.6
 osmnx>=2.0
 networkx>=3.2
 pillow>=10
+pyyaml>=6
 
 # Server
 fastapi>=0.110

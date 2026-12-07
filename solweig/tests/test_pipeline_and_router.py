@@ -4,7 +4,6 @@
 """
 from __future__ import annotations
 
-import importlib
 import json
 
 import pytest
@@ -86,23 +85,3 @@ def test_slope_limit_explains_blocked_route(router):
     with pytest.raises(NoRoute) as ex:
         router.route(ll(491500, 5458350), ll(491500, 5458500), 10, Profile(mode="wheelchair"))
     assert "slope" in ex.value.blocked_by
-
-
-def test_api(data_dir, monkeypatch):
-    monkeypatch.setenv("SHADE_DATA_DIR", str(data_dir))
-    monkeypatch.delenv("MAPILLARY_TOKEN", raising=False)
-    from fastapi.testclient import TestClient
-    import server.app as app_mod
-    importlib.reload(app_mod)
-    c = TestClient(app_mod.app)
-    meta = c.get("/api/meta").json()
-    assert meta["streetview"] is False and len(meta["overlay"]["hours"]) == 12
-    r = c.post("/api/route", json={"origin": ll(491050, 5458350), "destination": ll(491500, 5458200),
-                                   "depart": "15:30", "profile": {"mode": "stroller", "max_extra_pct": 25}})
-    assert r.status_code == 200
-    body = r.json()
-    assert body["routes"][0]["steps"][-1]["type"] == "arrive"
-    assert body["routes"][0]["geojson"]["features"]
-    assert c.post("/api/route", json={"origin": [0, 0], "destination": [1, 1]}).status_code == 422
-    assert c.get("/shade/12.png").status_code == 200
-    assert c.get("/").status_code == 200

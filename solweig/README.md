@@ -1,27 +1,21 @@
-# Shade Router: SOLWEIG-powered, accessibility-aware walking directions
+# Shade Router: SOLWEIG shade routing for UBC and Western
 
-Uses the hourly shadow maps from **SOLWEIG** (GEOG 4221A Lab 4) to route pedestrians
-through shade, with wheelchair and mobility filters, Map/Satellite/3D views, spoken
-directions and landmark photos. **Free to run: no API keys, no billing account.**
+Walking directions for the **UBC Vancouver** and **Western University (London, ON)** campuses that
+follow the shade, using hourly shadow maps from **SOLWEIG** (the urban climate model from GEOG 4221A
+Lab 4). Includes wheelchair and mobility filters, Map/Satellite/3D views, spoken directions and
+landmark photos. A toggle at the top of the page switches between the two campuses.
+**Free to run: no API keys, no billing account.**
 
 This folder is separate from the campus app in the repo root (`pedroute`). It has its own
 `requirements.txt`, and you run it from inside `solweig/`.
 
 ```
-LiDAR (.las) ──► DSM + CDSM ──► SOLWEIG, every hour ──► shade per sidewalk segment ──► router ──► web map
-   Lab 4 Parts 2–3            Lab 4 Part 4 (looped)     + slope, stairs, kerbs (OSM)
+OpenStreetMap buildings + trees ─┐
+AWS terrain (or your LiDAR) ─────┴─► DSM + CDSM + DEM ─► SOLWEIG, every hour ─► shade per sidewalk ─► router ─► web map
+                                      (Lab 4 Parts 2-3)   (Lab 4 Part 4, looped)   + slope, stairs, curbs
 ```
 
-## How the lab maps onto the app
-
-| Lab 4 | Here |
-|---|---|
-| Part 2–3: filter class 2/6, rasterise | `pipeline/dem_from_lidar.py`: bare-ground DEM (mean Z of ground points, holes under buildings filled) for slopes. Max-Z surfaces are right for shadows, wrong for slope. |
-| Part 4: `SurfaceData.prepare` + `calculate(outputs=["shadow"])` for one hour | `pipeline/shade_maps.py`: same calls, but **one run for every hour of the day** (`--hours 6-21`). Writes `shadow_HH.tif` + coloured PNG overlays for the map. |
-| Task 4 rasters you already made (10, 12, 14, 16, 18) | `--import-dir shadow_test` reuses them directly, no re-run needed. |
-| Categorical map: building shade / vegetation shade / sun | Same three classes on the web overlay (blue / green / amber). |
-
-## Quick start (macOS, from the repo root)
+## Quick start (macOS)
 
 **Needs Python 3.11, 3.12 or 3.13.** SOLWEIG doesn't support 3.14 yet. On a Mac with Homebrew,
 use `python3.12` (install it with `brew install python@3.12` if needed). Run `conda deactivate` first if
@@ -31,65 +25,92 @@ your prompt shows `(base)`.
 cd solweig
 python3.12 -m venv .venv
 source .venv/bin/activate
-python --version          # must be 3.11–3.13
+python --version          # must be 3.11-3.13
 pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Put the Lab 4 files (`ground_build_grid_173.tif`, `trees_grid_173.tif`, and optionally
-`491000_5458000_clip.las`) in `solweig/data/`, then run steps 1–4 below from `solweig/`.
-Use `data/<file>` as the paths.
+### Build the campuses (one time each, about 10-30 min per campus)
 
 ```bash
-# 1. Hourly shade (DSM/CDSM from the lab; UTC-7 for Vancouver summer)
-python -m pipeline.shade_maps --dsm ground_build_grid_173.tif --cdsm trees_grid_173.tif \
-    --date 2025-07-15 --utc-offset -7 --hours 6-21 --out data
+python -m pipeline.build_campus --campus ubc
 ```
 
 ```bash
-# 2. (recommended) bare-ground DEM for accurate slopes
-python -m pipeline.dem_from_lidar --las 491000_5458000_clip.las --res 1 --out data/ground_dem.tif
+python -m pipeline.build_campus --campus western
 ```
 
-If the LiDAR clip is smaller than the DSM, use `--dsm ground_build_grid_173.tif` in step 3 instead.
+Each build downloads buildings, trees and paths from OpenStreetMap and ground elevation from AWS
+Terrain Tiles, makes the SOLWEIG inputs, runs SOLWEIG for every hour from 6 AM to 9 PM, and builds
+the walking network. Everything goes in `data/ubc/` or `data/western/`. If a download fails because
+OpenStreetMap is busy, wait a minute and run it again (finished downloads are cached).
+
+### Run the app
 
 ```bash
-# 3. Walking network inside the shade area, from OpenStreetMap
-python -m pipeline.build_network --shade-dir data/shade --dem data/ground_dem.tif --out data/network.json
-```
-
-```bash
-# 4. Run it
 uvicorn server.app:app --reload
 ```
 
-Then open http://127.0.0.1:8000. Press `Ctrl+C` to stop.
+Open http://127.0.0.1:8000, then pick **UBC Vancouver** or **Western University** at the top. A campus
+you haven't built yet shows the command to build it. Press `Ctrl+C` to stop the server.
 
-### No lab data yet? Try the synthetic demo area
-Builds a made-up 600 m street grid with towers, trees, stairs, a hill and a raised kerb, then runs the same pipeline.
-The streets won't line up with the real basemap; it's only for trying the app.
-
-```bash
-python -m tests.make_fixture demo
-```
+Next time you only need:
 
 ```bash
-python -m pipeline.shade_maps --dsm demo/dsm.tif --cdsm demo/cdsm.tif --date 2025-07-15 --hours 7-20 --out demo/data
+cd ~/shadeRouter/solweig
 ```
-
 ```bash
-python -m pipeline.build_network --shade-dir demo/data/shade --dem demo/dem.tif --osm-file demo/area.osm --out demo/data/network.json
+source .venv/bin/activate
 ```
-
 ```bash
-SHADE_DATA_DIR=demo/data uvicorn server.app:app --reload
+uvicorn server.app:app --reload
 ```
 
-Tests (build a synthetic area, run SOLWEIG, build the network, route, call the API):
+## Settings: `campuses.yaml`
+
+| Setting | Meaning |
+|---|---|
+| `center`, `half_size_m` | Square study area around the campus (UBC: 3 km x 3 km, Western: 2.4 km x 2.4 km) |
+| `default_date` | Day SOLWEIG models (sun path changes with the season). Or use `--date 2025-10-01` when building. |
+| `hours` | Hours to model, e.g. `6-21` |
+| `resolution_m` | Grid size. 2 m is the default; 1 m is sharper but about 4x slower |
+| `timezone` | Sets the UTC offset for the date automatically (PDT for UBC, EDT for Western in summer) |
+
+## How Lab 4 maps onto this
+
+| Lab 4 | Here |
+|---|---|
+| Parts 2-3: LiDAR → DSM (buildings) and CDSM (trees) rasters | `pipeline/surfaces.py` makes the same rasters from OpenStreetMap: building footprints with `height` / `building:levels`, and trees, tree rows and woods. Ground comes from AWS Terrain Tiles. |
+| Part 4: `SurfaceData.prepare` + `calculate(outputs=["shadow"])` for one hour | `pipeline/shade_maps.py`: the same calls, run for **every hour of the day**. |
+| Categorical map: building shade / tree shade / sun | The same three classes on the map overlay (blue / green / amber). |
+
+## Better data (optional): LiDAR, as in the lab
+
+OpenStreetMap is missing some building heights and many trees, and free terrain tiles only give
+approximate slopes. For the most accurate shade and slopes, process LiDAR the same way as in Lab 4
+and point `campuses.yaml` at the results:
+
+- **UBC:** LidarBC (free) or City of Vancouver LiDAR. **Western:** Ontario GeoHub LiDAR or City of London open data.
+- Ground DEM (accurate slopes for the wheelchair filter):
+
+  ```bash
+  python -m pipeline.dem_from_lidar --las your_tile.las --res 1 --out data/ubc_dem.tif
+  ```
+
+  then add `dem: data/ubc_dem.tif` under `ubc:` in `campuses.yaml`. Buildings and trees still come from OpenStreetMap.
+- Full LiDAR surfaces: also set `dsm:` (ground + buildings, max Z per cell) and `cdsm:` (tree canopy height),
+  built as in Lab 4 Part 3. These are then used instead of OpenStreetMap.
+
+Rebuild the campus afterwards with `python -m pipeline.build_campus --campus ubc`.
+
+## Test without building a campus
 
 ```bash
 python -m pytest -q tests/
 ```
+
+The tests build small made-up campuses (street grid, towers, trees, stairs, a hill, a raised curb),
+run SOLWEIG, and check the routing and the API. They don't need internet.
 
 ## Features
 
@@ -116,12 +137,12 @@ length over 5%, stair count and total steps, raised/unmapped kerbs and rough-sur
 elevation profile coloured by shade. If no route fits, the API says *which* setting blocks it
 (e.g. "every connection uses slopes steeper than 8.33%").
 
-### 3. Map / Satellite / 3D
+### 3. Map / Satellite / 3D (text buttons, no icons)
 * **Map** (OpenStreetMap) or **Satellite** (Esri World Imagery + road/label overlays).
 * **3D**: tilts the camera, extrudes buildings (OpenFreeMap), and drapes terrain (AWS Terrarium).
   Works with either base map.
 * Drag to pan. Right-click-drag or Ctrl-drag to **rotate and tilt**; two fingers on touch screens.
-  There are also on-screen rotate/tilt buttons, an **orbit** button and a compass.
+  There are also text buttons for zoom, rotate, tilt, face north, orbit and show route.
 * The shade overlay follows the departure-time slider. ▶ plays the shade through the day.
 
 ### 4. Filters: "how much extra time will I accept?"
@@ -149,11 +170,11 @@ with "+N min vs fastest" and "N min less sun".
 | Piece | Service | Key? | Cost |
 |---|---|---|---|
 | Shade model | SOLWEIG (open source, runs on your laptop) | no | free |
-| Street network, stairs, kerbs | OpenStreetMap via Overpass | no | free |
+| Street network, stairs, curbs, buildings, trees | OpenStreetMap via Overpass | no | free |
 | Map view | OpenStreetMap tiles | no | free for light use ([policy](https://operations.osmfoundation.org/policies/tiles/)) |
 | Satellite view | Esri World Imagery | no | free for non-commercial use with attribution |
 | 3D buildings | OpenFreeMap | no | free |
-| 3D terrain | AWS Terrain Tiles (open data) | no | free |
+| Ground elevation + 3D terrain | AWS Terrain Tiles (open data) | no | free |
 | Landmark photos | Wikipedia / Wikimedia Commons | no | free |
 | Street-level photos | Mapillary | free token | free |
 | Address search | Nominatim | no | free (max ~1 search/second) |
@@ -163,11 +184,12 @@ with "+N min vs fastest" and "N min less sun".
 No paid Google services are used anywhere.
 
 ## Limitations to know
-* Shade is modelled for **one date** (sun path changes with the season); run `shade_maps` again per month or season
-  and point `SHADE_DATA_DIR` at the one you want. Trees are leaf-on unless you change the CDSM.
-* SOLWEIG's `shadow` output is geometry only. Tmrt/UTCI are also available from the same run if you
-  want to route by thermal comfort (needs real weather input, not the lab's placeholder values).
-* Accessibility quality is only as good as OSM tagging. Unmapped kerbs and surfaces are reported,
-  not assumed safe.
-* The free map services above are meant for personal or class use. If you publish this for many users,
+* **Shade is for one date** (summer by default). Rebuild with `--date` for other seasons. Trees are leaf-on.
+* **Building heights:** OpenStreetMap buildings without a `height` or `building:levels` tag get a typical
+  height (10 m; houses 7 m). Trees mapped as areas get 18 m. LiDAR fixes both (see "Better data").
+* **Slopes** from free terrain tiles are smoothed approximations (good for hills, not for a short ramp).
+  Use a LiDAR DEM for wheelchair-grade accuracy, and OSM `incline=*` tags are always respected.
+* **Accessibility tags** (curbs, surfaces, widths) are only as good as OpenStreetMap. Unmapped curbs and
+  surfaces are reported, not assumed safe.
+* The free map services are meant for personal or class use. If you publish this for many users,
   check each provider's usage policy (OSM tiles and Nominatim in particular).
