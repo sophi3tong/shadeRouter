@@ -6,3 +6,6 @@ __pycache__/
 cache/
 data/*
 !data/.gitkeep
+solweig/data/
+solweig/.env
+solweig/demo/

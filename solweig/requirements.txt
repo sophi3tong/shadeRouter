@@ -1,0 +1,18 @@
+# Pipeline (offline, run once per study area / date)
+solweig>=0.1.0b104
+laspy[lazrs]>=2.5
+rasterio>=1.3
+numpy>=1.26
+shapely>=2.0
+pyproj>=3.6
+osmnx>=2.0
+networkx>=3.2
+pillow>=10
+
+# Server
+fastapi>=0.110
+uvicorn[standard]>=0.29
+httpx>=0.27
+
+# Tests
+pytest>=8
